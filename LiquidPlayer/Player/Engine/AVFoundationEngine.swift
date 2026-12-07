@@ -10,6 +10,32 @@ final class AVFoundationEngine: PlaybackEngine {
 
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private weak var videoView: PlayerLayerView?
+    private var lifecycleObservers: [NSObjectProtocol] = []
+
+    init() {
+        // iOS pauses a player that is drawing into a layer when the app goes
+        // to the background. Taking the player off the layer there lets the
+        // sound carry on (with the audio background mode), and putting it
+        // back on return shows the picture again.
+        let center = NotificationCenter.default
+        lifecycleObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setVideoAttached(false) }
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setVideoAttached(true) }
+            },
+        ]
+    }
+
+    /// Whether the picture is drawn. False while the app is in the background.
+    private(set) var isVideoAttached = true
+
+    func setVideoAttached(_ attached: Bool) {
+        isVideoAttached = attached
+        videoView?.playerLayer.player = attached ? player : nil
+    }
 
     func load(_ url: URL) async throws -> Double {
         let item = AVPlayerItem(url: url)
@@ -69,6 +95,8 @@ final class AVFoundationEngine: PlaybackEngine {
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
+        lifecycleObservers = []
         timeObserver = nil
         endObserver = nil
         player.replaceCurrentItem(with: nil)
@@ -77,7 +105,8 @@ final class AVFoundationEngine: PlaybackEngine {
     func makeVideoView() -> UIView {
         let view = PlayerLayerView()
         view.backgroundColor = .black
-        view.playerLayer.player = player
+        view.playerLayer.player = isVideoAttached ? player : nil
+        videoView = view
         return view
     }
 

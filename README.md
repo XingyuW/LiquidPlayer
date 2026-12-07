@@ -32,6 +32,10 @@ Both engines support all of it. The geometry lives in `VideoFraming` and `VideoZ
 
 The speed and Picture Size menus are UIKit menu buttons laid over the glass labels (`ControlMenu`): SwiftUI's `Menu` does not report when it opens or closes, so the controls' 3 s auto-hide used to fade them, and the open menu with them, while a choice was being made. The controls now stay up while a menu is open and the timer restarts when it closes.
 
+## Background playback
+
+Playback keeps going with the app in the background, the screen locked, or another app in front, as for a podcast: the app declares the `audio` background mode, and the audio session is already `.playback`. AVPlayer pauses a video that draws into a layer once the app leaves the screen, so `AVFoundationEngine` takes the player off its layer on entering the background and puts it back on returning. libVLC keeps playing by itself. Checked on the simulator with both engines: a clip sent to the Home Screen for 11 to 12 s had moved on as far on return, and the picture was drawn again.
+
 ## Playback engines
 
 `PlayerController` keeps the player's rules (resume position, restart at the end, skip limits, scrubbing) and drives a `PlaybackEngine`:
