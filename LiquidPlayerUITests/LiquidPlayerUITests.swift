@@ -8,8 +8,7 @@ final class LiquidPlayerUITests: XCTestCase {
     private var app: XCUIApplication!
 
     /// Files the seed hook writes that the library lists.
-    /// (`Broken Clip.mkv` is also written, but the library does not list .mkv.)
-    private let listedTitles = ["Sample Alpha", "Sample Beta", "Sample Gamma", "Unsupported Clip"]
+    private let listedTitles = ["Sample Alpha", "Sample Beta", "Sample Gamma", "Unsupported Clip", "Broken Clip"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -274,6 +273,20 @@ final class LiquidPlayerUITests: XCTestCase {
 
         closeButton.tap()
         XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// `.mkv` is listed (the app declares a Matroska type) and, since
+    /// AVFoundation cannot play it, opening it shows the error state.
+    func testMatroskaFileIsListedAndShowsError() {
+        launch(seeded: true)
+        openPlayer("Broken Clip")
+        let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Play This Video'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground)
+
+        closeButton.tap()
+        XCTAssertTrue(card("Broken Clip").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
     }
 

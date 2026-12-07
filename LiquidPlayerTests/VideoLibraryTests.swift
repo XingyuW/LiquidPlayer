@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 import Testing
 @testable import LiquidPlayer
 
@@ -154,6 +155,22 @@ struct VideoLibraryTests {
         #expect(library.videos.map(\.fileName) == ["new.m4v", "middle.mov", "old.mp4"])
         #expect(library.videos.map(\.title) == ["new", "middle", "old"])
         #expect(library.videos.allSatisfy { $0.fileSize == 5 })
+    }
+
+    /// iPadOS has no built-in Matroska type, so the app declares one in
+    /// Info.plist (UTImportedTypeDeclarations). Without it `.mkv` resolves to
+    /// a dynamic type that is not a movie and the file is never listed.
+    @Test func matroskaFilesAreListed() throws {
+        let type = try #require(UTType(filenameExtension: "mkv"))
+        #expect(type.identifier == "org.matroska.mkv")
+        #expect(type.conforms(to: .movie))
+
+        let now = Date()
+        try write("older.mp4", created: now.addingTimeInterval(-86_400))
+        try write("Matroska Clip.mkv", created: now)
+        let library = VideoLibrary()
+        #expect(library.videos.map(\.fileName) == ["Matroska Clip.mkv", "older.mp4"])
+        #expect(library.videos.first?.title == "Matroska Clip")
     }
 
     @Test func reloadPicksUpFilesAddedLater() throws {

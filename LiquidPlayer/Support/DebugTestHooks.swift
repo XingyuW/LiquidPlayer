@@ -10,8 +10,8 @@ import Foundation
 ///   saved resume positions before the library loads.
 /// - `-UITestSeedVideos`: if Documents is empty, fills it with three small
 ///   generated H.264 videos plus two files that are not real videos:
-///   `Unsupported Clip.avi` (listed, but cannot play) and `Broken Clip.mkv`
-///   (the library does not list .mkv files). The videos are generated once per install and cached in
+///   `Unsupported Clip.avi` and `Broken Clip.mkv` (both listed, neither can
+///   play). The videos are generated once per install and cached in
 ///   Library/Caches/UITestSeed.
 /// - `-UITestNoAutoplay`: the player opens paused (after seeking to the resume
 ///   position) instead of starting playback, so a test can read the start time

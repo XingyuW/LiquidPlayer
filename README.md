@@ -16,7 +16,7 @@ Xcode 26 or later on a Mac, and an iPad (or the iPad simulator) running iPadOS 2
 
 Videos can be imported from the Files app or from Photos with the **+** button, dragged onto the library from another app in Split View, or copied in with Finder (select the iPad in Finder, open the Files tab, and drop videos onto Liquid Player). Imported files live in the app's Documents folder, which also appears in the Files app under On My iPad.
 
-MP4, M4V and MOV play natively. MKV, AVI and WebM are not supported by AVFoundation. An AVI file is listed in the library and shows "Can't Play This Video" when opened. An MKV file is not listed at all, because the system does not treat `.mkv` as a movie type (observed on the iPadOS 27 simulator).
+MP4, M4V and MOV play natively. MKV, AVI and WebM are not supported by AVFoundation. They are listed in the library and show "Can't Play This Video" when opened. iPadOS has no built-in type for `.mkv`, so `Info.plist` declares one (`org.matroska.mkv`, conforming to `public.movie`, under `UTImportedTypeDeclarations`). Without it, MKV files would not be listed and the Files picker would grey them out.
 
 ## Structure
 
