@@ -113,6 +113,8 @@ final class PlayerController {
                 currentTime = time
             }
             isPlaying = playing
+        case let .durationChanged(seconds):
+            if seconds.isFinite, seconds > 0 { duration = seconds }
         case .reachedEnd:
             isPlaying = false
         case let .failed(message):

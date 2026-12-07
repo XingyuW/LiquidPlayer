@@ -41,6 +41,8 @@ protocol PlaybackEngine: AnyObject {
 enum PlaybackEvent: Equatable {
     /// Periodic update with the playhead position and whether time is advancing.
     case tick(time: Double, isPlaying: Bool)
+    /// The length became known (or changed) after `load` returned.
+    case durationChanged(Double)
     case reachedEnd
     case failed(message: String)
 }

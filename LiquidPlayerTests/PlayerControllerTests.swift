@@ -174,6 +174,16 @@ struct PlayerControllerTests {
         #expect(controller.errorMessage == "Decoder error")
     }
 
+    @Test func lateDurationReplacesAnUnknownOne() async {
+        let (controller, engine) = await started(duration: 0)
+        #expect(controller.duration == 0)
+        engine.send(.durationChanged(42))
+        #expect(controller.duration == 42)
+        engine.send(.durationChanged(.nan))
+        engine.send(.durationChanged(0))
+        #expect(controller.duration == 42)
+    }
+
     @Test func stopStopsTheEngine() async {
         let (controller, engine) = await started()
         controller.stop()
