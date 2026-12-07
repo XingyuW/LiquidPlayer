@@ -7,7 +7,7 @@ import Foundation
 /// builds, so Release builds contain none of it.
 ///
 /// - `-UITestResetLibrary`: deletes every file in Documents and clears the
-///   saved resume positions before the library loads.
+///   saved resume positions and settings before the library loads.
 /// - `-UITestSeedVideos`: if Documents is empty, fills it with three small
 ///   generated H.264 videos plus two files that are not real videos:
 ///   `Unsupported Clip.avi` and `Broken Clip.mkv` (both listed, neither can
@@ -50,6 +50,7 @@ enum DebugTestHooks {
             try? fm.removeItem(at: url)
         }
         UserDefaults.standard.removeObject(forKey: progressKey)
+        for key in PlayerSettings.allKeys { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     static func seed(_ folder: URL) {

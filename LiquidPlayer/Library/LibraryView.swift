@@ -8,6 +8,12 @@ struct LibraryView: View {
 
     @State private var query = ""
     @State private var playing: VideoItem?
+    /// Where the video in `playing` starts.
+    @State private var startTime: Double = 0
+    /// A started video waiting for "Resume" or "Start from the Beginning".
+    @State private var resumeChoice: ResumeChoice?
+    @State private var showSettings = false
+    @AppStorage(PlayerSettings.resumeBehaviorKey) private var resumeBehavior = ResumeBehavior.resume
     @State private var showFileImporter = false
     @State private var showPhotoPicker = false
     @State private var photoSelection: [PhotosPickerItem] = []
@@ -27,7 +33,7 @@ struct LibraryView: View {
                 LazyVGrid(columns: columns, spacing: 32) {
                     ForEach(filtered) { video in
                         Button {
-                            playing = video
+                            open(video)
                         } label: {
                             VideoCard(video: video, resumeTime: library.resumeTime(for: video))
                         }
@@ -44,6 +50,9 @@ struct LibraryView: View {
             .navigationTitle("Videos")
             .searchable(text: $query, prompt: "Search videos")
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         importButtons
@@ -81,9 +90,21 @@ struct LibraryView: View {
             return true
         }
         .fullScreenCover(item: $playing) { video in
-            PlayerView(video: video, startTime: library.resumeTime(for: video))
+            PlayerView(video: video, startTime: startTime)
                 .environment(library)
                 .navigationTransition(.zoom(sourceID: video.id, in: zoom))
+        }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .confirmationDialog(
+            resumeChoice.map { "“\($0.video.title)”" } ?? "",
+            isPresented: Binding(get: { resumeChoice != nil }, set: { if !$0 { resumeChoice = nil } }),
+            titleVisibility: .visible,
+            presenting: resumeChoice
+        ) { choice in
+            Button("Resume from \(formatTime(choice.time))") { play(choice.video, from: choice.time) }
+            Button("Start from the Beginning") { play(choice.video, from: 0) }
+        } message: { choice in
+            Text("You stopped at \(formatTime(choice.time)).")
         }
         .confirmationDialog(
             "Delete “\(pendingDelete?.title ?? "")”?",
@@ -111,6 +132,26 @@ struct LibraryView: View {
         }
     }
 
+    // MARK: Opening
+
+    private struct ResumeChoice {
+        let video: VideoItem
+        let time: Double
+    }
+
+    /// Plays `video` from where the Resume setting says, or asks first.
+    private func open(_ video: VideoItem) {
+        switch StartDecision(behavior: resumeBehavior, savedTime: library.resumeTime(for: video)) {
+        case .start(let time): play(video, from: time)
+        case .ask(let time): resumeChoice = ResumeChoice(video: video, time: time)
+        }
+    }
+
+    private func play(_ video: VideoItem, from time: Double) {
+        startTime = time
+        playing = video
+    }
+
     // MARK: Pieces
 
     @ViewBuilder
@@ -121,7 +162,7 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func contextMenu(for video: VideoItem) -> some View {
-        Button("Play", systemImage: "play.fill") { playing = video }
+        Button("Play", systemImage: "play.fill") { open(video) }
         ShareLink(item: video.url) { Label("Share", systemImage: "square.and.arrow.up") }
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = video }

@@ -1,0 +1,57 @@
+import SwiftUI
+
+/// Playback settings: skip lengths and how part-watched videos start.
+struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @AppStorage(PlayerSettings.skipBackwardKey) private var skipBackward = PlayerSettings.defaultSkip
+    @AppStorage(PlayerSettings.skipForwardKey) private var skipForward = PlayerSettings.defaultSkip
+    @AppStorage(PlayerSettings.resumeBehaviorKey) private var resumeBehavior = ResumeBehavior.resume
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    skipPicker("Skip Back", selection: $skipBackward)
+                    skipPicker("Skip Forward", selection: $skipForward)
+                } header: {
+                    Text("Skipping")
+                } footer: {
+                    Text("Used by the player’s skip buttons, the arrow keys and the Lock Screen.")
+                }
+
+                Section {
+                    Picker("Resume", selection: $resumeBehavior) {
+                        ForEach(ResumeBehavior.allCases) { behavior in
+                            Text(behavior.title).tag(behavior)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("Videos You Have Started")
+                } footer: {
+                    Text("Positions are saved either way, so changing this later still finds your place.")
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func skipPicker(_ title: String, selection: Binding<Int>) -> some View {
+        Picker(title, selection: Binding(
+            get: { PlayerSettings.skipSeconds(selection.wrappedValue) },
+            set: { selection.wrappedValue = $0 }
+        )) {
+            ForEach(PlayerSettings.skipChoices, id: \.self) { seconds in
+                Text("\(seconds) seconds").tag(seconds)
+            }
+        }
+    }
+}

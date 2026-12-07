@@ -1,0 +1,61 @@
+import Foundation
+
+/// How a video that was left part way through starts again.
+enum ResumeBehavior: String, CaseIterable, Identifiable {
+    case resume, beginning, ask
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .resume: "Resume Where I Left Off"
+        case .beginning: "Always Start from the Beginning"
+        case .ask: "Ask Each Time"
+        }
+    }
+}
+
+/// Where a video should start, given the saved position and the setting.
+enum StartDecision: Equatable {
+    case start(at: Double)
+    /// Offer to resume at the given time or start from the beginning.
+    case ask(resumeAt: Double)
+
+    init(behavior: ResumeBehavior, savedTime: Double) {
+        guard savedTime > 0 else {
+            self = .start(at: 0)
+            return
+        }
+        switch behavior {
+        case .resume: self = .start(at: savedTime)
+        case .beginning: self = .start(at: 0)
+        case .ask: self = .ask(resumeAt: savedTime)
+        }
+    }
+}
+
+/// The app's settings, kept in `UserDefaults` and read with `@AppStorage`.
+enum PlayerSettings {
+    static let skipBackwardKey = "skipBackwardSeconds"
+    static let skipForwardKey = "skipForwardSeconds"
+    static let resumeBehaviorKey = "resumeBehavior"
+    static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey]
+
+    static let defaultSkip = 10
+    /// The skip lengths offered, each with a matching SF Symbol.
+    static let skipChoices = [5, 10, 15, 30, 45, 60, 75, 90]
+
+    /// A stored length that is not one of the choices (edited by hand, or
+    /// from an older version) falls back to the default.
+    static func skipSeconds(_ stored: Int) -> Int {
+        skipChoices.contains(stored) ? stored : defaultSkip
+    }
+
+    static func skipSymbol(seconds: Int, forward: Bool) -> String {
+        "\(forward ? "goforward" : "gobackward").\(skipSeconds(seconds))"
+    }
+
+    static func skipLabel(seconds: Int, forward: Bool) -> String {
+        "\(forward ? "Forward" : "Back") \(skipSeconds(seconds)) Seconds"
+    }
+}

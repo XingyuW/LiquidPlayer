@@ -306,6 +306,63 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertLessThan(after, saved + 10)
     }
 
+    // MARK: Settings
+
+    /// Opens Settings from the library, runs `change`, and closes it.
+    private func inSettings(_ change: () -> Void, file: StaticString = #filePath, line: UInt = #line) {
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "no Settings button", file: file, line: line)
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Settings did not open", file: file, line: line)
+        change()
+        app.buttons["Done"].tap()
+        XCTAssertFalse(app.navigationBars["Settings"].waitForExistence(timeout: 2), file: file, line: line)
+    }
+
+    /// Picks `option` from the Settings menu picker titled `title`.
+    private func pick(_ option: String, in title: String, file: StaticString = #filePath, line: UInt = #line) {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.tap()
+        let choice = app.buttons[option]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "\(option) not offered", file: file, line: line)
+        choice.tap()
+    }
+
+    func testResumeSettingAsksOrStartsOver() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        waitForElapsed(0)
+        for expected in [10, 20, 30] {
+            app.buttons["Forward 10 Seconds"].tap()
+            waitForElapsed(expected)
+        }
+        closeButton.tap()
+        let resumed = cards.matching(NSPredicate(format: "label CONTAINS 'Sample Alpha' AND label CONTAINS 'Resume at 0:30'")).firstMatch
+        XCTAssertTrue(resumed.waitForExistence(timeout: 10))
+
+        // Ask Each Time: the card offers both choices.
+        inSettings { app.buttons["Ask Each Time"].tap() }
+        resumed.tap()
+        let resume = app.buttons["Resume from 0:30"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "no resume choice")
+        XCTAssertTrue(app.buttons["Start from the Beginning"].exists)
+        resume.tap()
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
+        waitForElapsed(30, timeout: 10)
+        closeButton.tap()
+
+        // Always Start from the Beginning: no question, and the player opens at 0:00.
+        inSettings { app.buttons["Always Start from the Beginning"].tap() }
+        XCTAssertTrue(resumed.waitForExistence(timeout: 10), "saved position was lost")
+        resumed.tap()
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Resume from 0:30"].exists)
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        sleep(1)
+        waitForElapsed(0)
+    }
+
     // MARK: 8e Unsupported file
 
     func testUnsupportedFileShowsErrorWithoutCrashing() {
