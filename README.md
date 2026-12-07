@@ -18,7 +18,7 @@ Videos can be imported from the Files app or from Photos with the **+** button, 
 
 MP4, M4V, MOV and 3GP play with AVFoundation. MKV, AVI, WebM and other containers play with VLCKit (see below). A file neither engine can open shows "Can't Play This Video". iPadOS has no built-in type for `.mkv`, so `Info.plist` declares one (`org.matroska.mkv`, conforming to `public.movie`, under `UTImportedTypeDeclarations`). Without it, MKV files would not be listed and the Files picker would grey them out.
 
-Library thumbnails and durations still come from AVFoundation, so cards for MKV, AVI and WebM files show a placeholder and no duration.
+Library cards get their thumbnail and duration from the same engine that plays the file (`VideoMetadataLoader`): AVFoundation for the native containers, with VLCKit as the fallback if AVFoundation cannot read one, and VLCKit for the rest. The card frame is 3 s in, or 10% in for videos shorter than 30 s. VLCKit reads at most two files at a time, so a large library does not start dozens of libVLC decoders at once.
 
 ## Playback engines
 
@@ -41,6 +41,7 @@ Known differences from the AVFoundation engine:
 - When a file ends, libVLC clears the picture instead of keeping the last frame.
 - libVLC cannot draw a new position while paused, so a seek while paused steps one frame forward to show it.
 - The media parser's time-out is documented in milliseconds but applied in microseconds (measured: 81 parses with "time-outs" of 500 to 50,000 took 0.23 s in all, and the shorter ones still timed out). `VLCParseRequest.libVLCTimeout` converts a `Duration` with that unit. Check it again after upgrading VLCKit: if the unit is fixed, the time-outs become 1000 times longer.
+- libVLC's thumbnailer does not keep the aspect ratio by itself, so the card's height is worked out from the video track's size and pixel shape.
 
 ## Structure
 
@@ -50,6 +51,7 @@ Known differences from the AVFoundation engine:
 | `Library/VideoLibrary.swift` | File storage, import, delete, resume positions |
 | `Library/LibraryView.swift` | Grid, search, import menu, empty state |
 | `Library/VideoCard.swift` | Thumbnail card with glass duration badge |
+| `Library/VideoMetadata.swift` | Card thumbnail and duration from AVFoundation or VLCKit |
 | `Player/PlayerController.swift` | Player state and rules (resume, skip, scrubbing, fallback) |
 | `Player/PlayerView.swift` | Full screen player with glass controls |
 | `Player/PlayerSurface.swift` | Hosts the engine's video view; AirPlay button |
@@ -57,12 +59,13 @@ Known differences from the AVFoundation engine:
 | `Player/Engine/PlaybackRouting.swift` | Chooses the engine (and fallback) for a file |
 | `Player/Engine/AVFoundationEngine.swift` | AVPlayer engine |
 | `Player/Engine/VLCKitEngine.swift` | libVLC engine |
+| `Player/Engine/VLCRequests.swift` | async wrappers for libVLC's parser and thumbnailer |
 
 ## Tests
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; and `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media).
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); and `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit).
 - `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, resume, the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
