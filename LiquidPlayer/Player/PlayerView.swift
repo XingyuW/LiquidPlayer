@@ -173,12 +173,32 @@ struct PlayerView: View {
 
                     pictureMenu
 
+                    if controller.canPictureInPicture || controller.isPictureInPictureActive {
+                        pictureInPictureButton
+                    }
+
                     AirPlayButton(isEnabled: showControls)
                         .frame(width: 50, height: 50)
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
             }
         }
+    }
+
+    private var pictureInPictureButton: some View {
+        let active = controller.isPictureInPictureActive
+        return Button {
+            controller.togglePictureInPicture()
+        } label: {
+            Image(systemName: active ? "pip.exit" : "pip.enter")
+                .font(.title3.weight(.semibold))
+                .frame(width: 50, height: 50)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(active ? "Stop Picture in Picture" : "Picture in Picture")
+        .allowsHitTesting(showControls)
     }
 
     private var speedMenu: some View {
