@@ -80,8 +80,19 @@ struct PlayerView: View {
         .padding(.horizontal, 28)
         .padding(.vertical, 20)
         .background {
+            // Scrims behind the top bar and the scrubber. Glass lets bright
+            // video through (and lifts it slightly), so white text needs about
+            // 65% black behind it to stay at 5:1 contrast even over a white
+            // frame. The middle stays clear so the video itself is not dimmed.
             LinearGradient(
-                colors: [.black.opacity(0.5), .clear, .clear, .black.opacity(0.6)],
+                stops: [
+                    .init(color: .black.opacity(0.68), location: 0),
+                    .init(color: .black.opacity(0.64), location: 0.13),
+                    .init(color: .clear, location: 0.32),
+                    .init(color: .clear, location: 0.68),
+                    .init(color: .black.opacity(0.62), location: 0.85),
+                    .init(color: .black.opacity(0.70), location: 1),
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
