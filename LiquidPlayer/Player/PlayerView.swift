@@ -10,7 +10,12 @@ struct PlayerView: View {
 
     @State private var controller: PlayerController
     @State private var showControls = true
-    @State private var fillScreen = false
+    @State private var framing = VideoFraming()
+    @State private var zoom = VideoZoom()
+    /// The zoom when the current pinch or pan began.
+    @State private var zoomAtGestureStart: VideoZoom?
+    @State private var isPinching = false
+    @State private var screenSize: CGSize = .zero
     @State private var hideTask: Task<Void, Never>?
     /// While a menu is open, and for a moment after: the tap that dismisses
     /// a menu also reaches the video, and must not hide the controls.
@@ -28,11 +33,7 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            GeometryReader { proxy in
-                PlayerSurface(engine: controller.engine, gravity: fillScreen ? .fill : .fit, size: proxy.size)
-                    // A new view when the controller falls back to another engine.
-                    .id(ObjectIdentifier(controller.engine))
-            }
+            videoLayer
                 .ignoresSafeArea()
                 // libVLC adds its own touch-handling views inside the surface,
                 // so taps are caught by a layer above it instead.
@@ -42,6 +43,18 @@ struct PlayerView: View {
                 .contentShape(.rect)
                 .ignoresSafeArea()
                 .onTapGesture { toggleControls() }
+                .gesture(MagnifyGesture().onChanged(pinchChanged).onEnded { _ in gestureEnded() })
+                .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged(panChanged).onEnded { _ in gestureEnded() })
+
+            if isPinching {
+                Text("\(zoom.scale, format: .number.precision(.fractionLength(1)))×")
+                    .font(.headline.monospacedDigit())
+                    .padding(.horizontal, 16)
+                    .frame(height: 40)
+                    .glassEffect(.regular, in: .capsule)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
 
             if let message = controller.errorMessage {
                 ContentUnavailableView(
@@ -148,21 +161,7 @@ struct PlayerView: View {
                 HStack(spacing: 14) {
                     speedMenu
 
-                    Button {
-                        withAnimation(.smooth) { fillScreen.toggle() }
-                        scheduleHide()
-                    } label: {
-                        Image(systemName: fillScreen
-                              ? "arrow.down.right.and.arrow.up.left"
-                              : "arrow.up.left.and.arrow.down.right")
-                            .font(.title3.weight(.semibold))
-                            .frame(width: 50, height: 50)
-                            .contentShape(.circle)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .accessibilityLabel(fillScreen ? "Fit to Screen" : "Fill Screen")
-                    .allowsHitTesting(showControls)
+                    pictureMenu
 
                     AirPlayButton(isEnabled: showControls)
                         .frame(width: 50, height: 50)
@@ -192,6 +191,108 @@ struct PlayerView: View {
                     }
                 }
             }
+    }
+
+    /// Scaling, aspect ratio and zoom reset.
+    private var pictureMenu: some View {
+        Image(systemName: "aspectratio")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Picture Size", isEnabled: showControls,
+                            accessibilityValue: "\(framing.scaling.rawValue), \(framing.aspectRatio.rawValue)"
+                                + (zoom.isZoomed ? ", zoomed" : ""),
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    pictureMenuItems
+                }
+            }
+    }
+
+    private var pictureMenuItems: [UIMenuElement] {
+        let scaling = VideoFraming.Scaling.allCases.map { scaling in
+            ControlMenu.choice(scaling.rawValue, isOn: framing.scaling == scaling) {
+                choose(\.scaling, scaling)
+            }
+        }
+        // Stretch always takes the screen's shape, so the ratios are greyed out.
+        let ratios = VideoFraming.AspectRatio.allCases.map { ratio in
+            ControlMenu.choice(ratio.rawValue, isOn: framing.aspectRatio == ratio,
+                               isEnabled: framing.scaling != .stretch) {
+                choose(\.aspectRatio, ratio)
+            }
+        }
+        var items: [UIMenuElement] = [
+            UIMenu(title: "Scaling", options: .displayInline, children: scaling),
+            UIMenu(title: "Aspect Ratio", options: .displayInline, children: ratios),
+        ]
+        if zoom.isZoomed {
+            items.append(UIAction(title: "Reset Zoom", image: UIImage(systemName: "arrow.counterclockwise")) { _ in
+                withAnimation(.smooth) { zoom = VideoZoom() }
+            })
+        }
+        return items
+    }
+
+    private func choose<Value>(_ keyPath: WritableKeyPath<VideoFraming, Value>, _ value: Value) {
+        withAnimation(.smooth) {
+            framing[keyPath: keyPath] = value
+            zoom = VideoZoom()       // a new framing starts unzoomed
+        }
+    }
+
+    // MARK: Video and zoom
+
+    private var videoLayer: some View {
+        GeometryReader { proxy in
+            let layout = framing.layout(in: proxy.size)
+            PlayerSurface(engine: controller.engine, gravity: layout.gravity, size: layout.size)
+                // A new view when the controller falls back to another engine.
+                .id(ObjectIdentifier(controller.engine))
+                .frame(width: layout.size.width, height: layout.size.height)
+                .scaleEffect(zoom.scale)
+                .offset(zoom.offset)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .clipped()
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            screenSize = size
+            zoom.offset = clamped(zoom.offset, scale: zoom.scale)
+        }
+    }
+
+    private func clamped(_ offset: CGSize, scale: CGFloat) -> CGSize {
+        VideoZoom.clampedOffset(offset, scale: scale,
+                                content: framing.layout(in: screenSize).size, container: screenSize)
+    }
+
+    private func pinchChanged(_ value: MagnifyGesture.Value) {
+        let start = zoomAtGestureStart ?? zoom
+        zoomAtGestureStart = start
+        let scale = VideoZoom.clampedScale(start.scale * value.magnification)
+        zoom = VideoZoom(scale: scale, offset: clamped(zoom.offset, scale: scale))
+        if !isPinching { withAnimation(.smooth(duration: 0.2)) { isPinching = true } }
+    }
+
+    private func panChanged(_ value: DragGesture.Value) {
+        guard zoom.isZoomed else { return }
+        let start = zoomAtGestureStart ?? zoom
+        zoomAtGestureStart = start
+        let proposed = CGSize(width: start.offset.width + value.translation.width,
+                              height: start.offset.height + value.translation.height)
+        zoom.offset = clamped(proposed, scale: zoom.scale)
+    }
+
+    private func gestureEnded() {
+        zoomAtGestureStart = nil
+        // A pinch that ends just above 1× snaps back to the whole picture.
+        if zoom.scale < 1.05 {
+            withAnimation(.smooth) { zoom = VideoZoom() }
+        }
+        withAnimation(.smooth(duration: 0.4)) { isPinching = false }
     }
 
     private var transport: some View {
@@ -312,3 +413,4 @@ struct PlayerView: View {
         }
     }
 }
+

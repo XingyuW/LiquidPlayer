@@ -207,6 +207,57 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertFalse(closeButton.waitForExistence(timeout: 2))
     }
 
+    // MARK: Picture size and zoom
+
+    private var pictureMenu: XCUIElement { app.buttons["Picture Size"] }
+
+    private func waitForPictureValue(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if pictureMenu.value as? String == expected { return }
+            usleep(100_000)
+        }
+        XCTFail("Picture Size is \(pictureMenu.value ?? "nil"), expected \(expected)", file: file, line: line)
+    }
+
+    /// Opens the Picture Size menu (revealing the controls first) and picks `option`.
+    private func choosePicture(_ option: String, expect value: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(pictureMenu, until: { self.app.buttons[option].exists }, file: file, line: line)
+        app.buttons[option].tap()
+        waitForPictureValue(value, file: file, line: line)
+    }
+
+    func testPictureSizeMenuAndPinchZoom() {
+        launch(seeded: true)
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(pictureMenu.waitForExistence(timeout: 5))
+        waitForPictureValue("Fit, Original")
+
+        choosePicture("Fill", expect: "Fill, Original")
+        choosePicture("4:3", expect: "Fill, 4:3")
+        choosePicture("Stretch", expect: "Stretch, 4:3")
+
+        // Stretch takes the screen's shape, so the ratios are greyed out.
+        tap(pictureMenu) { self.app.buttons["16:9"].exists }
+        XCTAssertFalse(app.buttons["16:9"].isEnabled)
+        app.buttons["Fit"].tap()
+        waitForPictureValue("Fit, 4:3")
+
+        // Pinch once the controls have faded, so no finger lands on a button.
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline, closeButton.isHittable { usleep(200_000) }
+        XCTAssertFalse(closeButton.isHittable, "controls did not fade out")
+        app.pinch(withScale: 3, velocity: 3)
+        waitForPictureValue("Fit, 4:3, zoomed")
+
+        // Reset Zoom appears only while zoomed.
+        tap(pictureMenu) { self.app.buttons["Reset Zoom"].exists }
+        app.buttons["Reset Zoom"].tap()
+        waitForPictureValue("Fit, 4:3")
+        tap(pictureMenu) { self.app.buttons["Fit"].exists }
+        XCTAssertFalse(app.buttons["Reset Zoom"].exists)
+    }
+
     // MARK: 8d Resume
 
     /// Uses `-UITestNoAutoplay` so the player opens paused: with autoplay,
