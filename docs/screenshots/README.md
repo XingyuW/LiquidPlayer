@@ -1,0 +1,19 @@
+# Simulator screenshots
+
+Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) simulator (iOS 27.2), Debug build, on 2026-12-07. Test media came from ffmpeg and is not in the repository (see `TestMedia/`, which git ignores).
+
+| File | What it shows |
+| --- | --- |
+| 01-library.png | Library grid with the ffmpeg test set: thumbnails, glass duration badges, size and date |
+| 02-player-controls-light-frame.png | Player paused in Fill Screen mode over a near-white frame, all glass controls visible |
+| 03-player-controls-dark-frame.png | Same controls over a near-black frame (0:20) |
+| 04-speed-menu.png | Playback Speed menu open |
+| 05-player-controls-hidden.png | Playback after the 3 s auto-hide; controls and status bar hidden |
+| 06-error-unsupported-avi.png | "Can't Play This Video" for `Legacy Clip.avi`; the transport buttons overlap the message |
+| 07-library-resume-at.png | Card subtitle "Resume at 5:40" after closing the 12-minute video mid-way |
+| 08-resumed-after-relaunch.png | After terminating and relaunching, the video reopens at 5:41 (frame timecode 00:05:41.625) |
+| 09-photos-import-name-clash.png | Photos import of a second `Same Name.mp4` arrives as "Same Name 2" |
+| 10-files-import-name-clash.png | Files import of a third `Same Name.mp4` (copy) arrives as "Same Name 3" |
+| 11-portrait-mov-playing.png | 1080x1920 MOV playing, pillarboxed |
+| 12-hevc-mov-playing.png | HEVC (hvc1) MOV playing |
+| 13-unicode-name-playing.png | File named `Café déjà vu 日本語 🎬 clip.mp4` playing, title rendered correctly |
