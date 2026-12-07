@@ -22,6 +22,9 @@ struct PlayerSurface: UIViewRepresentable {
 
 /// The system AirPlay route picker, sized to sit inside a glass circle.
 struct AirPlayButton: UIViewRepresentable {
+    /// False while the controls are hidden.
+    var isEnabled = true
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
         picker.tintColor = .white
@@ -30,5 +33,7 @@ struct AirPlayButton: UIViewRepresentable {
         return picker
     }
 
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+        uiView.isUserInteractionEnabled = isEnabled
+    }
 }

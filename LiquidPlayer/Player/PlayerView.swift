@@ -12,6 +12,10 @@ struct PlayerView: View {
     @State private var showControls = true
     @State private var fillScreen = false
     @State private var hideTask: Task<Void, Never>?
+    /// While a menu is open, and for a moment after: the tap that dismisses
+    /// a menu also reaches the video, and must not hide the controls.
+    @State private var isMenuOpen = false
+    @State private var menuClosedAt: Date = .distantPast
 
     private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -47,9 +51,11 @@ struct PlayerView: View {
                 )
             }
 
+            // Each part turns off its own touches while hidden: an
+            // `allowsHitTesting(false)` around the UIKit menu and AirPlay
+            // buttons leaves them dead after it is turned back on.
             controls
                 .opacity(showControls ? 1 : 0)
-                .allowsHitTesting(showControls)
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)
@@ -83,9 +89,11 @@ struct PlayerView: View {
             // transport would sit on top of the centred error message.
             if controller.errorMessage == nil {
                 transport
+                    .allowsHitTesting(showControls)
             }
             Spacer(minLength: 0)
             scrubber
+                .allowsHitTesting(showControls)
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 20)
@@ -124,6 +132,7 @@ struct PlayerView: View {
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: .circle)
             .keyboardShortcut(.cancelAction)
+            .allowsHitTesting(showControls)
 
             Text(video.title)
                 .font(.headline)
@@ -131,6 +140,7 @@ struct PlayerView: View {
                 .padding(.horizontal, 20)
                 .frame(height: 50)
                 .glassEffect(.regular, in: .capsule)
+                .allowsHitTesting(showControls)
 
             Spacer(minLength: 0)
 
@@ -152,8 +162,9 @@ struct PlayerView: View {
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel(fillScreen ? "Fit to Screen" : "Fill Screen")
+                    .allowsHitTesting(showControls)
 
-                    AirPlayButton()
+                    AirPlayButton(isEnabled: showControls)
                         .frame(width: 50, height: 50)
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
@@ -162,25 +173,25 @@ struct PlayerView: View {
     }
 
     private var speedMenu: some View {
-        Menu {
-            Picker("Playback Speed", selection: Binding(
-                get: { controller.rate },
-                set: { controller.setRate($0); scheduleHide() }
-            )) {
-                ForEach(Self.speeds, id: \.self) { speed in
-                    Text("\(speed.formatted())×").tag(speed)
+        Text("\(controller.rate.formatted())×")
+            .font(.headline.monospacedDigit())
+            .foregroundStyle(.white)
+            .frame(minWidth: 50, minHeight: 50)
+            .padding(.horizontal, 6)
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Playback Speed", isEnabled: showControls,
+                            accessibilityValue: "\(controller.rate.formatted())×",
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    Self.speeds.map { speed in
+                        ControlMenu.choice("\(speed.formatted())×", isOn: controller.rate == speed) {
+                            controller.setRate(speed)
+                        }
+                    }
                 }
             }
-        } label: {
-            Text("\(controller.rate.formatted())×")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(minWidth: 50, minHeight: 50)
-                .padding(.horizontal, 6)
-                .contentShape(.capsule)
-        }
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityLabel("Playback Speed")
     }
 
     private var transport: some View {
@@ -265,6 +276,7 @@ struct PlayerView: View {
     // MARK: Auto hide
 
     private func toggleControls() {
+        guard !isMenuOpen, Date.now.timeIntervalSince(menuClosedAt) > 0.5 else { return }
         if showControls {
             hideTask?.cancel()
             withAnimation(.smooth(duration: 0.3)) { showControls = false }
@@ -272,6 +284,19 @@ struct PlayerView: View {
             reveal()
             scheduleHide()
         }
+    }
+
+    /// Keeps the controls up while a menu is open; closing it, with or
+    /// without a choice, restarts the timer.
+    private func menuOpened() {
+        isMenuOpen = true
+        hideTask?.cancel()
+    }
+
+    private func menuClosed() {
+        isMenuOpen = false
+        menuClosedAt = .now
+        scheduleHide()
     }
 
     private func reveal() {

@@ -191,14 +191,15 @@ final class LiquidPlayerUITests: XCTestCase {
         app.buttons["Back 10 Seconds"].tap()
         waitForElapsed(start)
 
-        // Speed menu changes the rate label.
-        XCTAssertTrue(speedMenu.staticTexts["1×"].exists)
+        // Speed menu changes the rate, which the button reports as its value.
+        XCTAssertEqual(speedMenu.value as? String, "1×")
         speedMenu.tap()
         let option = app.buttons["1.5×"]
         XCTAssertTrue(option.waitForExistence(timeout: 5), "speed options did not appear")
         option.tap()
-        XCTAssertTrue(speedMenu.staticTexts["1.5×"].waitForExistence(timeout: 5))
-        XCTAssertFalse(speedMenu.staticTexts["1×"].exists)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1.5×'"), object: speedMenu)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed,
+                       "speed is \(speedMenu.value ?? "nil"), expected 1.5×")
 
         // Close returns to the library.
         closeButton.tap()
