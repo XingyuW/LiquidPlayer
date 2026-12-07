@@ -24,9 +24,11 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            PlayerSurface(engine: controller.engine, fill: fillScreen)
-                // A new view when the controller falls back to another engine.
-                .id(ObjectIdentifier(controller.engine))
+            GeometryReader { proxy in
+                PlayerSurface(engine: controller.engine, gravity: fillScreen ? .fill : .fit, size: proxy.size)
+                    // A new view when the controller falls back to another engine.
+                    .id(ObjectIdentifier(controller.engine))
+            }
                 .ignoresSafeArea()
                 // libVLC adds its own touch-handling views inside the surface,
                 // so taps are caught by a layer above it instead.

@@ -33,9 +33,20 @@ protocol PlaybackEngine: AnyObject {
     /// The view the video is drawn into.
     func makeVideoView() -> UIView
 
-    /// Switches `view` (from `makeVideoView()`) between fitting the whole
-    /// picture and filling the view.
-    func updateVideoView(_ view: UIView, fill: Bool)
+    /// Sets how the picture is drawn into `view` (from `makeVideoView()`),
+    /// whose laid-out size is `size`.
+    func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize)
+}
+
+/// How an engine draws the picture into its video view.
+enum VideoGravity: Equatable {
+    /// The whole picture, at its own shape, with bars where it does not fill the view.
+    case fit
+    /// The picture at its own shape, cropped to fill the view.
+    case fill
+    /// The picture stretched to the view's shape. The player uses this both
+    /// for Stretch and for a forced aspect ratio, after sizing the view to it.
+    case stretch
 }
 
 enum PlaybackEvent: Equatable {

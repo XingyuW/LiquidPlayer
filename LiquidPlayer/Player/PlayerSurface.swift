@@ -5,16 +5,18 @@ import AVKit
 /// custom Liquid Glass controls can float on top.
 struct PlayerSurface: UIViewRepresentable {
     let engine: any PlaybackEngine
-    var fill: Bool
+    var gravity: VideoGravity
+    /// The size the player lays the view out at.
+    var size: CGSize
 
     func makeUIView(context: Context) -> UIView {
         let view = engine.makeVideoView()
-        engine.updateVideoView(view, fill: fill)
+        engine.updateVideoView(view, gravity: gravity, size: size)
         return view
     }
 
     func updateUIView(_ view: UIView, context: Context) {
-        engine.updateVideoView(view, fill: fill)
+        engine.updateVideoView(view, gravity: gravity, size: size)
     }
 }
 

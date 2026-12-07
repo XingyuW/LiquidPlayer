@@ -30,7 +30,7 @@ final class FakeEngine: PlaybackEngine {
     func setRate(_ rate: Float, applyNow: Bool) { calls.append(.setRate(rate, applyNow: applyNow)) }
     func stop() { calls.append(.stop) }
     func makeVideoView() -> UIView { UIView() }
-    func updateVideoView(_ view: UIView, fill: Bool) {}
+    func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize) {}
 
     func send(_ event: PlaybackEvent) { onEvent?(event) }
 }

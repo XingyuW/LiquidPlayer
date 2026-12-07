@@ -117,9 +117,30 @@ final class VLCKitEngine: PlaybackEngine {
         return view
     }
 
-    func updateVideoView(_ view: UIView, fill: Bool) {
-        player.videoFitMode = fill ? .larger : .smaller
+    /// libVLC has no stretch mode. Telling it the picture has the view's
+    /// shape, and fitting that, fills the view exactly. The size comes from
+    /// the player's layout rather than the view's bounds: SwiftUI updates the
+    /// view before resizing it, and setting the old shape first made libVLC
+    /// draw that one while paused and drop the new one.
+    func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize) {
+        let aspect: String? = switch gravity {
+        case .stretch where size.width >= 1 && size.height >= 1:
+            "\(Int(size.width.rounded())):\(Int(size.height.rounded()))"
+        default:
+            nil
+        }
+        let fit: VLCMediaPlayer.VideoFitMode = gravity == .fill ? .larger : .smaller
+        if player.videoFitMode != fit { player.videoFitMode = fit }
+        if player.videoAspectRatio != aspect {
+            player.videoAspectRatio = aspect
+            // A new aspect ratio applies from the next decoded frame, so while
+            // paused step one frame to show it (as `seek` does).
+            if player.state == .paused { player.gotoNextFrame() }
+        }
     }
+
+    /// The aspect ratio libVLC is told to draw at, or nil for the video's own.
+    var videoAspectRatio: String? { player.videoAspectRatio }
 
     // MARK: Polling
 

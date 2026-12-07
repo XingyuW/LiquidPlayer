@@ -81,8 +81,12 @@ final class AVFoundationEngine: PlaybackEngine {
         return view
     }
 
-    func updateVideoView(_ view: UIView, fill: Bool) {
-        (view as? PlayerLayerView)?.playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+    func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize) {
+        (view as? PlayerLayerView)?.playerLayer.videoGravity = switch gravity {
+        case .fit: .resizeAspect
+        case .fill: .resizeAspectFill
+        case .stretch: .resize
+        }
     }
 
     private func tick(_ time: CMTime) {
