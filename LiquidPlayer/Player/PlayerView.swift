@@ -22,6 +22,10 @@ struct PlayerView: View {
     @State private var isMenuOpen = false
     @State private var menuClosedAt: Date = .distantPast
     @State private var nowPlaying: NowPlayingSession?
+    @AppStorage(PlayerSettings.skipBackwardKey) private var storedSkipBackward = PlayerSettings.defaultSkip
+    @AppStorage(PlayerSettings.skipForwardKey) private var storedSkipForward = PlayerSettings.defaultSkip
+    private var skipBackward: Int { PlayerSettings.skipSeconds(storedSkipBackward) }
+    private var skipForward: Int { PlayerSettings.skipSeconds(storedSkipForward) }
 
     private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -81,7 +85,9 @@ struct PlayerView: View {
             #else
             controller.start()
             #endif
-            nowPlaying = NowPlayingSession(controller: controller, title: video.title)
+            nowPlaying = NowPlayingSession(controller: controller, title: video.title,
+                                           skipBackward: Double(skipBackward),
+                                           skipForward: Double(skipForward))
             scheduleHide()
         }
         .onDisappear {
@@ -328,11 +334,12 @@ struct PlayerView: View {
     private var transport: some View {
         GlassEffectContainer(spacing: 40) {
             HStack(spacing: 44) {
-                transportButton("gobackward.10", diameter: 76, font: .system(size: 28, weight: .semibold)) {
-                    controller.skip(by: -10)
+                transportButton(PlayerSettings.skipSymbol(seconds: skipBackward, forward: false),
+                                diameter: 76, font: .system(size: 28, weight: .semibold)) {
+                    controller.skip(by: -Double(skipBackward))
                 }
                 .keyboardShortcut(.leftArrow, modifiers: [])
-                .accessibilityLabel("Back 10 Seconds")
+                .accessibilityLabel(PlayerSettings.skipLabel(seconds: skipBackward, forward: false))
 
                 transportButton(controller.isPlaying ? "pause.fill" : "play.fill",
                                 diameter: 108,
@@ -342,11 +349,12 @@ struct PlayerView: View {
                 .keyboardShortcut(.space, modifiers: [])
                 .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
 
-                transportButton("goforward.10", diameter: 76, font: .system(size: 28, weight: .semibold)) {
-                    controller.skip(by: 10)
+                transportButton(PlayerSettings.skipSymbol(seconds: skipForward, forward: true),
+                                diameter: 76, font: .system(size: 28, weight: .semibold)) {
+                    controller.skip(by: Double(skipForward))
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [])
-                .accessibilityLabel("Forward 10 Seconds")
+                .accessibilityLabel(PlayerSettings.skipLabel(seconds: skipForward, forward: true))
             }
         }
     }

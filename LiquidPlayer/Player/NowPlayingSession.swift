@@ -10,7 +10,7 @@ final class NowPlayingSession {
     private let title: String
     private var targets: [(MPRemoteCommand, Any)] = []
 
-    init(controller: PlayerController, title: String, skipInterval: Double = 10) {
+    init(controller: PlayerController, title: String, skipBackward: Double = 10, skipForward: Double = 10) {
         self.controller = controller
         self.title = title
 
@@ -18,10 +18,10 @@ final class NowPlayingSession {
         add(center.playCommand) { $0.play() }
         add(center.pauseCommand) { $0.pause() }
         add(center.togglePlayPauseCommand) { $0.togglePlay() }
-        center.skipForwardCommand.preferredIntervals = [NSNumber(value: skipInterval)]
-        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipInterval)]
-        add(center.skipForwardCommand) { $0.skip(by: skipInterval) }
-        add(center.skipBackwardCommand) { $0.skip(by: -skipInterval) }
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: skipForward)]
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipBackward)]
+        add(center.skipForwardCommand) { $0.skip(by: skipForward) }
+        add(center.skipBackwardCommand) { $0.skip(by: -skipBackward) }
         let seek = center.changePlaybackPositionCommand
         seek.isEnabled = true
         targets.append((seek, seek.addTarget { [weak controller] event in

@@ -327,6 +327,23 @@ final class LiquidPlayerUITests: XCTestCase {
         choice.tap()
     }
 
+    func testSkipLengthsFollowSettings() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        inSettings {
+            pick("30 seconds", in: "Skip Forward")
+            pick("5 seconds", in: "Skip Back")
+        }
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        waitForElapsed(0)
+        XCTAssertFalse(app.buttons["Forward 10 Seconds"].exists)
+        app.buttons["Forward 30 Seconds"].tap()
+        waitForElapsed(30)
+        app.buttons["Back 5 Seconds"].tap()
+        waitForElapsed(25)
+    }
+
     func testResumeSettingAsksOrStartsOver() {
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
