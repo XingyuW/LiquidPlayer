@@ -29,3 +29,4 @@ Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) si
 | 23-avfoundation-forced-1-1.png | `Portrait 1080x1920.mov` (AVFoundation) forced to 1:1 with Fit while paused: a 1032×1032-point square |
 | 24-avfoundation-picture-in-picture.png | `Long Resume 12min.mp4` (AVFoundation) in Picture in Picture, started from the player's button: the floating window plays and the player shows the system's placeholder |
 | 25-vlc-picture-in-picture-home.png | A 12-minute MKV (VLCKit) in Picture in Picture on the Home Screen, still playing after the app went to the background |
+| 26-settings.png | Settings over the library, with Skip Back set to 5 s and Skip Forward to 30 s, and the three resume choices |

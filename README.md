@@ -20,6 +20,15 @@ MP4, M4V, MOV and 3GP play with AVFoundation. MKV, AVI, WebM and other container
 
 Library cards get their thumbnail and duration from the same engine that plays the file (`VideoMetadataLoader`): AVFoundation for the native containers, with VLCKit as the fallback if AVFoundation cannot read one, and VLCKit for the rest. The card frame is 3 s in, or 10% in for videos shorter than 30 s. VLCKit reads at most two files at a time, so a large library does not start dozens of libVLC decoders at once.
 
+## Settings
+
+The gear button in the library opens Settings (`Settings/SettingsView.swift`, stored with `@AppStorage`):
+
+- **Skip Back** and **Skip Forward**: 5, 10, 15, 30, 45, 60, 75 or 90 s each (default 10). The player's skip buttons show the length, and the arrow keys and the Lock Screen's skip commands use it.
+- **Videos You Have Started**: Resume Where I Left Off (the default), Always Start from the Beginning, or Ask Each Time, which offers "Resume from m:ss" or "Start from the Beginning" when a started video is opened. Positions are saved whatever the choice, so switching back still finds your place.
+
+The resume position is saved when the player closes and also when the app goes to the background, so a video left in the background keeps its place if the system ends the app.
+
 ## Picture size and zoom
 
 The player's Picture Size button (the aspect-ratio icon next to the speed) sets how the video fills the screen:
@@ -84,6 +93,8 @@ Known differences from the AVFoundation engine:
 | `Player/PlayerView.swift` | Full screen player with glass controls, pinch zoom and pan |
 | `Player/VideoFraming.swift` | Scaling, forced aspect ratio and zoom geometry |
 | `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing |
+| `Settings/PlayerSettings.swift` | Setting keys, skip lengths, resume behaviour and the start decision |
+| `Settings/SettingsView.swift` | The Settings screen |
 | `Player/NowPlayingSession.swift` | Lock Screen and Control Center information and remote commands |
 | `Player/PlayerSurface.swift` | Hosts the engine's video view; AirPlay button |
 | `Player/Engine/PlaybackEngine.swift` | The engine protocol and its events |
@@ -99,7 +110,7 @@ Known differences from the AVFoundation engine:
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
 - `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); and how each engine is told to draw Fit, Fill and Stretch.
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
@@ -117,7 +128,7 @@ The unit tests empty the app's Documents folder and its saved resume positions i
 
 | Argument | Effect (DEBUG builds only) |
 | --- | --- |
-| `-UITestResetLibrary` | Deletes every file in Documents and clears saved resume positions before the library loads. |
+| `-UITestResetLibrary` | Deletes every file in Documents and clears saved resume positions and settings before the library loads. |
 | `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). The videos are generated once and cached in `Library/Caches/UITestSeed`, so the first seeded launch is slow. |
 | `-UITestNoAutoplay` | The player opens paused at the resume position instead of starting playback. |
 
