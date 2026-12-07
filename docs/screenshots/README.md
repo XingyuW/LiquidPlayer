@@ -17,3 +17,4 @@ Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) si
 | 11-portrait-mov-playing.png | 1080x1920 MOV playing, pillarboxed |
 | 12-hevc-mov-playing.png | HEVC (hvc1) MOV playing |
 | 13-unicode-name-playing.png | File named `Café déjà vu 日本語 🎬 clip.mp4` playing, title rendered correctly |
+| 14-mkv-listed.png | A real Matroska file (`Matroska Clip.mkv`, 1.7 MB) listed in the library after the app declared the `org.matroska.mkv` type |
