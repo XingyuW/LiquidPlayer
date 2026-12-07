@@ -18,6 +18,8 @@ final class PlayerController {
     private(set) var rate: Float = 1
     private(set) var isScrubbing = false
     private(set) var errorMessage: String?
+    private(set) var canPictureInPicture = false
+    private(set) var isPictureInPictureActive = false
 
     static let unsupportedFormatMessage = "Liquid Player can’t open this file. It may be damaged, or in a format that isn’t supported."
 
@@ -81,6 +83,8 @@ final class PlayerController {
             engine.onEvent = nil
             engine.stop()
             engine = makeFallback()
+            canPictureInPicture = false
+            isPictureInPictureActive = false
             engine.onEvent = { [weak self] event in self?.handle(event) }
             return try await engine.load(url)
         }
@@ -115,6 +119,11 @@ final class PlayerController {
         let target = min(max(currentTime + delta, 0), max(duration, 0))
         currentTime = target
         engine.seek(to: target, precise: true)
+    }
+
+    /// Starts Picture in Picture, or stops it while it is showing.
+    func togglePictureInPicture() {
+        engine.setPictureInPicture(!isPictureInPictureActive)
     }
 
     /// Jumps to `time`, clamped to the video (for example from the Lock Screen).
@@ -156,6 +165,9 @@ final class PlayerController {
             isPlaying = false
         case let .failed(message):
             errorMessage = message
+        case let .pictureInPicture(possible, active):
+            canPictureInPicture = possible
+            isPictureInPictureActive = active
         }
     }
 }

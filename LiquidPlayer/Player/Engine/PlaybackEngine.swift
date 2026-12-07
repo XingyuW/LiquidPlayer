@@ -36,6 +36,14 @@ protocol PlaybackEngine: AnyObject {
     /// Sets how the picture is drawn into `view` (from `makeVideoView()`),
     /// whose laid-out size is `size`.
     func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize)
+
+    /// Starts or stops Picture in Picture. Engines that support it say when
+    /// it is possible, and when it starts and stops, with `.pictureInPicture`.
+    func setPictureInPicture(_ active: Bool)
+}
+
+extension PlaybackEngine {
+    func setPictureInPicture(_ active: Bool) {}
 }
 
 /// How an engine draws the picture into its video view.
@@ -56,6 +64,9 @@ enum PlaybackEvent: Equatable {
     case durationChanged(Double)
     case reachedEnd
     case failed(message: String)
+    /// Whether Picture in Picture can start now, and whether it is showing
+    /// (or starting).
+    case pictureInPicture(possible: Bool, active: Bool)
 }
 
 enum PlaybackError: Error, Equatable {

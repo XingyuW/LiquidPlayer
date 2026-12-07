@@ -13,6 +13,7 @@ final class FakeEngine: PlaybackEngine {
         case seek(Double, precise: Bool)
         case seekPrecisely(Double)
         case setRate(Float, applyNow: Bool)
+        case pictureInPicture(Bool)
     }
 
     var onEvent: ((PlaybackEvent) -> Void)?
@@ -31,6 +32,7 @@ final class FakeEngine: PlaybackEngine {
     func stop() { calls.append(.stop) }
     func makeVideoView() -> UIView { UIView() }
     func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize) {}
+    func setPictureInPicture(_ active: Bool) { calls.append(.pictureInPicture(active)) }
 
     func send(_ event: PlaybackEvent) { onEvent?(event) }
 }
