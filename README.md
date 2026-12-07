@@ -40,6 +40,7 @@ Known differences from the AVFoundation engine:
 - Picture in Picture, AirPlay video and track selection are not wired up yet.
 - When a file ends, libVLC clears the picture instead of keeping the last frame.
 - libVLC cannot draw a new position while paused, so a seek while paused steps one frame forward to show it.
+- The media parser's time-out is documented in milliseconds but applied in microseconds (measured: 81 parses with "time-outs" of 500 to 50,000 took 0.23 s in all, and the shorter ones still timed out). `VLCParseRequest.libVLCTimeout` converts a `Duration` with that unit. Check it again after upgrading VLCKit: if the unit is fixed, the time-outs become 1000 times longer.
 
 ## Structure
 

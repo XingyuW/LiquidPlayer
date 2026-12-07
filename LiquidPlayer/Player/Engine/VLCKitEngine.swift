@@ -26,26 +26,26 @@ final class VLCKitEngine: PlaybackEngine {
     /// the end of the media rather than a file it could not decode.
     private var hasMediaTracks = false
 
-    /// How long, in milliseconds, to wait for VLC to read the file's tracks
-    /// and length before letting playback decide.
-    private let parseTimeout: Int32
+    /// How long to wait for VLC to read the file's tracks and length before
+    /// letting playback decide.
+    private let parseTimeout: Duration
 
-    init(parseTimeout: Int32 = 2_000) {
+    init(parseTimeout: Duration = .seconds(2)) {
         self.parseTimeout = parseTimeout
     }
 
     func load(_ url: URL) async throws -> Double {
         guard let media = VLCMedia(url: url) else { throw PlaybackError.unsupportedFormat }
-        let status = await ParseRequest.parse(media, timeout: parseTimeout)
+        let status = await VLCParseRequest.parse(media, timeout: parseTimeout)
 
         let playable = media.tracksInformation.contains { $0.type == .video || $0.type == .audio }
         switch status {
         case .done where playable:
             break
         case .timeout:
-            // Some files never finish preparsing (for example AVIs whose
-            // index libVLC wants to rebuild) yet play fine. Let playback
-            // decide: stopping without ever finding a track is a failure.
+            // A file libVLC cannot read in time (very large, or on slow
+            // storage) may still play. Let playback decide: stopping without
+            // ever finding a track is a failure.
             break
         default:
             throw PlaybackError.unsupportedFormat
@@ -164,48 +164,5 @@ final class VLCKitEngine: PlaybackEngine {
         default:
             break
         }
-    }
-}
-
-/// Bridges `VLCMediaParser`'s delegate callback to async/await. The callback
-/// may arrive on any thread; the continuation is resumed exactly once.
-private final class ParseRequest: NSObject, VLCMediaParserDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<VLCMediaParsedStatus, Never>?
-    private let parser: VLCMediaParser
-
-    private init(timeout: Int32) {
-        parser = VLCMediaParser(library: VLCLibrary.shared(), timeout: timeout)
-    }
-
-    static func parse(_ media: VLCMedia, timeout: Int32) async -> VLCMediaParsedStatus {
-        let request = ParseRequest(timeout: timeout)
-        return await withCheckedContinuation { continuation in
-            request.lock.withLock {
-                request.continuation = continuation
-                // The parser holds its delegate weakly, so the request keeps
-                // itself alive until `finish` runs.
-                request.retainUntilFinished = request
-            }
-            request.parser.delegate = request
-            if request.parser.queue(media, options: [.parse]) != 0 {
-                request.finish(.failed)
-            }
-        }
-    }
-
-    private var retainUntilFinished: ParseRequest?
-
-    func mediaFinishedParsing(_ media: VLCMedia, with status: VLCMediaParsedStatus) {
-        finish(status)
-    }
-
-    private func finish(_ status: VLCMediaParsedStatus) {
-        let continuation = lock.withLock {
-            defer { self.continuation = nil }
-            return self.continuation
-        }
-        continuation?.resume(returning: status)
-        lock.withLock { retainUntilFinished = nil }
     }
 }

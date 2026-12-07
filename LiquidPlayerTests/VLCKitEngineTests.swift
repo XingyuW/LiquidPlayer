@@ -134,16 +134,28 @@ struct VLCKitEngineTests {
         engine.stop()
     }
 
+    @Test("libVLC's parser time-out is given in microseconds", arguments: [
+        (Duration.seconds(3), Int32(3_000_000)),
+        (.seconds(2), 2_000_000),
+        (.milliseconds(1), 1_000),
+        (.microseconds(1), 1),
+        (.zero, 1),                      // 0 would mean no time-out at all
+        (.seconds(100_000), Int32.max),
+    ])
+    func parserTimeout(timeout: Duration, expected: Int32) {
+        #expect(VLCParseRequest.libVLCTimeout(timeout) == expected)
+    }
+
     /// The seeded `Unsupported Clip.avi`: in the app libVLC's parser timed
     /// out on it instead of rejecting it, the engine played it, and the stop
     /// that followed was reported as the end of the media, so no error was
-    /// shown. A 1 ms parse timeout forces that path here every time.
+    /// shown. The shortest parse time-out forces that path here every time.
     @Test func textFileThatTimesOutInParsingReportsAFailureWhenPlayed() async throws {
         let url = temporaryFile("Unsupported Clip.avi")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("This is not a video file.".utf8).write(to: url)
 
-        let engine = VLCKitEngine(parseTimeout: 1)
+        let engine = VLCKitEngine(parseTimeout: .microseconds(1))
         _ = engine.makeVideoView()
         var failed = false
         var ended = false
