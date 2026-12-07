@@ -23,3 +23,7 @@ Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) si
 | 17-vlc-webm-playing.png | `WebM VP9 20s.webm` (VP9 + Opus) playing through VLCKit at 0:01 of 0:20 |
 | 18-vlc-avi-playing.png | `Legacy Clip.avi` (MPEG-4 Part 2) playing through VLCKit at 0:01 of 0:05. (Its parse timed out when this was taken because the time-out was passed in the wrong unit; see the README. The engine let playback decide, so it played anyway.) |
 | 19-vlc-card-thumbnails.png | Library after a cold launch: thumbnails and durations for the MKV, WebM and AVI cards come from VLCKit (`Legacy Clip` 0:05, `Matroska Clip` 0:05, `Matroska Opus 20s` 0:20, `WebM VP9 20s` 0:20); the MP4 and MOV cards from AVFoundation. `Landscape 1080p 30s` is off-white at 3 s, which ffmpeg confirms is the video's own frame |
+| 20-picture-menu-zoomed.png | Picture Size menu on `Matroska Opus 20s.mkv` (VLCKit), paused and pinched to about 2×: Scaling and Aspect Ratio sections with checkmarks, and Reset Zoom while zoomed |
+| 21-vlc-stretch-paused.png | The same file with Stretch chosen while paused: the 16:9 picture fills the 3:4 portrait screen |
+| 22-vlc-forced-4-3-paused.png | The same file forced to 4:3 with Fit while paused: the picture is 1032×774 points, and libVLC stepped exactly one frame (timecode .100 to .133) to draw it |
+| 23-avfoundation-forced-1-1.png | `Portrait 1080x1920.mov` (AVFoundation) forced to 1:1 with Fit while paused: a 1032×1032-point square |
