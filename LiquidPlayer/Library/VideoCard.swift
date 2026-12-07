@@ -1,5 +1,4 @@
 import SwiftUI
-import AVFoundation
 
 /// Thumbnail card shown in the library grid.
 struct VideoCard: View {
@@ -83,24 +82,10 @@ struct VideoCard: View {
             return
         }
 
-        let asset = AVURLAsset(url: video.url)
-        var seconds: Double = 0
-        if let time = try? await asset.load(.duration), time.seconds.isFinite {
-            seconds = time.seconds
-        }
-
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 800, height: 800)
-        let frameTime = CMTime(seconds: min(3, seconds * 0.1), preferredTimescale: 600)
-        var image: UIImage?
-        if let result = try? await generator.image(at: frameTime) {
-            image = UIImage(cgImage: result.image)
-        }
-
-        ThumbnailStore.entries[video.url] = .init(image: image, duration: seconds)
-        thumbnail = image
-        duration = seconds
+        let metadata = await VideoMetadataLoader.load(video.url)
+        ThumbnailStore.entries[video.url] = .init(image: metadata.thumbnail, duration: metadata.duration)
+        thumbnail = metadata.thumbnail
+        duration = metadata.duration
     }
 }
 
