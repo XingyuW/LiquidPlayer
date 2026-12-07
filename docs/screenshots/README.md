@@ -9,7 +9,7 @@ Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) si
 | 03-player-controls-dark-frame.png | Same controls over a near-black frame (0:20) |
 | 04-speed-menu.png | Playback Speed menu open |
 | 05-player-controls-hidden.png | Playback after the 3 s auto-hide; controls and status bar hidden |
-| 06-error-unsupported-avi.png | "Can't Play This Video" for `Legacy Clip.avi`; the transport buttons overlap the message |
+| 06-error-unsupported-avi.png | "Can’t Play This Video" for `Legacy Clip.avi`; the transport buttons are left out in the error state so the message is fully readable |
 | 07-library-resume-at.png | Card subtitle "Resume at 5:40" after closing the 12-minute video mid-way |
 | 08-resumed-after-relaunch.png | After terminating and relaunching, the video reopens at 5:41 (frame timecode 00:05:41.625) |
 | 09-photos-import-name-clash.png | Photos import of a second `Same Name.mp4` arrives as "Same Name 2" |
