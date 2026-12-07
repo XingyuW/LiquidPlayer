@@ -36,6 +36,8 @@ The speed and Picture Size menus are UIKit menu buttons laid over the glass labe
 
 Playback keeps going with the app in the background, the screen locked, or another app in front, as for a podcast: the app declares the `audio` background mode, and the audio session is already `.playback`. AVPlayer pauses a video that draws into a layer once the app leaves the screen, so `AVFoundationEngine` takes the player off its layer on entering the background and puts it back on returning. libVLC keeps playing by itself. Checked on the simulator with both engines: a clip sent to the Home Screen for 11 to 12 s had moved on as far on return, and the picture was drawn again.
 
+While a video is open it also appears on the Lock Screen, in Control Center and to headphones, cars and other remote controls (`NowPlayingSession`): title, length, position and speed, with play, pause, skip 10 s back and forward, and dragging the position. Only the published information and the seek clamping are unit tested: the simulator's Control Center draws no Now Playing card, so the Lock Screen controls have not been seen working yet.
+
 ## Playback engines
 
 `PlayerController` keeps the player's rules (resume position, restart at the end, skip limits, scrubbing) and drives a `PlaybackEngine`:
@@ -73,6 +75,7 @@ Known differences from the AVFoundation engine:
 | `Player/PlayerView.swift` | Full screen player with glass controls, pinch zoom and pan |
 | `Player/VideoFraming.swift` | Scaling, forced aspect ratio and zoom geometry |
 | `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing |
+| `Player/NowPlayingSession.swift` | Lock Screen and Control Center information and remote commands |
 | `Player/PlayerSurface.swift` | Hosts the engine's video view; AirPlay button |
 | `Player/Engine/PlaybackEngine.swift` | The engine protocol and its events |
 | `Player/Engine/PlaybackRouting.swift` | Chooses the engine (and fallback) for a file |

@@ -117,6 +117,11 @@ final class PlayerController {
         engine.seek(to: target, precise: true)
     }
 
+    /// Jumps to `time`, clamped to the video (for example from the Lock Screen).
+    func seek(to time: Double) {
+        skip(by: time - currentTime)
+    }
+
     func setRate(_ newRate: Float) {
         rate = newRate
         engine.setRate(newRate, applyNow: isPlaying)

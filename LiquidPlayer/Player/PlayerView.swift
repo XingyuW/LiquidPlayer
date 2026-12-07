@@ -21,6 +21,7 @@ struct PlayerView: View {
     /// a menu also reaches the video, and must not hide the controls.
     @State private var isMenuOpen = false
     @State private var menuClosedAt: Date = .distantPast
+    @State private var nowPlaying: NowPlayingSession?
 
     private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -80,16 +81,25 @@ struct PlayerView: View {
             #else
             controller.start()
             #endif
+            nowPlaying = NowPlayingSession(controller: controller, title: video.title)
             scheduleHide()
         }
         .onDisappear {
             hideTask?.cancel()
+            nowPlaying?.end()
+            nowPlaying = nil
             library.saveProgress(for: video, time: controller.currentTime, duration: controller.duration)
             controller.stop()
         }
         .onChange(of: controller.isPlaying) { _, playing in
             if playing { scheduleHide() } else { reveal() }
+            nowPlaying?.update()
         }
+        // The Lock Screen moves the position on by itself from the rate, so
+        // it only needs the new values after a seek, a length or a speed.
+        .onChange(of: controller.duration) { nowPlaying?.update() }
+        .onChange(of: controller.rate) { nowPlaying?.update() }
+        .onChange(of: Int(controller.currentTime) / 5) { nowPlaying?.update() }
     }
 
     // MARK: Controls
