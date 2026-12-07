@@ -38,6 +38,15 @@ Playback keeps going with the app in the background, the screen locked, or anoth
 
 While a video is open it also appears on the Lock Screen, in Control Center and to headphones, cars and other remote controls (`NowPlayingSession`): title, length, position and speed, with play, pause, skip 10 s back and forward, and dragging the position. Only the published information and the seek clamping are unit tested: the simulator's Control Center draws no Now Playing card, so the Lock Screen controls have not been seen working yet.
 
+## Picture in Picture
+
+The Picture in Picture button (between Picture Size and AirPlay) moves the video into a floating window, and pressing it again brings it back. It appears once the engine says Picture in Picture can start. Going to the Home Screen while a video plays starts it by itself. Closing the player ends it.
+
+- AVFoundation: `LayerPictureInPicture` wraps `AVPictureInPictureController` around the player layer. Because Picture in Picture draws from that layer, the background detach above is skipped while it shows.
+- VLCKit: the view libVLC draws into (`VLCVideoView`) conforms to `VLCPictureInPictureDrawable`, so libVLC draws through a layer Picture in Picture can take over and hands back a controller to start and stop it. The window's play, pause and skip buttons drive libVLC directly.
+
+Checked on the simulator with both engines: started from the button and by going Home, still playing on the Home Screen, and stopped from the button with the picture back in the player. The system window's own restore button did not respond to simulated taps, so restoring from it has not been checked.
+
 ## Playback engines
 
 `PlayerController` keeps the player's rules (resume position, restart at the end, skip limits, scrubbing) and drives a `PlaybackEngine`:
@@ -55,7 +64,7 @@ VLCKit is a dynamic framework of about 47 MB per device architecture, so it make
 
 Known differences from the AVFoundation engine:
 
-- Picture in Picture, AirPlay video and track selection are not wired up yet.
+- AirPlay video and track selection are not wired up yet.
 - When a file ends, libVLC clears the picture instead of keeping the last frame.
 - libVLC cannot draw a new position while paused, so a seek while paused steps one frame forward to show it.
 - The media parser's time-out is documented in milliseconds but applied in microseconds (measured: 81 parses with "time-outs" of 500 to 50,000 took 0.23 s in all, and the shorter ones still timed out). `VLCParseRequest.libVLCTimeout` converts a `Duration` with that unit. Check it again after upgrading VLCKit: if the unit is fixed, the time-outs become 1000 times longer.
@@ -81,6 +90,8 @@ Known differences from the AVFoundation engine:
 | `Player/Engine/PlaybackRouting.swift` | Chooses the engine (and fallback) for a file |
 | `Player/Engine/AVFoundationEngine.swift` | AVPlayer engine |
 | `Player/Engine/VLCKitEngine.swift` | libVLC engine |
+| `Player/Engine/LayerPictureInPicture.swift` | Picture in Picture for the AVPlayer layer |
+| `Player/Engine/VLCVideoView.swift` | libVLC's video view, with Picture in Picture |
 | `Player/Engine/VLCRequests.swift` | async wrappers for libVLC's parser and thumbnailer |
 
 ## Tests
