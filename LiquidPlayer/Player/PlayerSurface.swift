@@ -1,28 +1,21 @@
 import SwiftUI
 import AVKit
 
-/// Renders an AVPlayer through an AVPlayerLayer, with no system controls,
-/// so the custom Liquid Glass controls can float on top.
+/// Hosts the playback engine's video view, with no system controls, so the
+/// custom Liquid Glass controls can float on top.
 struct PlayerSurface: UIViewRepresentable {
-    let player: AVPlayer
-    var gravity: AVLayerVideoGravity
+    let engine: any PlaybackEngine
+    var fill: Bool
 
-    func makeUIView(context: Context) -> PlayerLayerView {
-        let view = PlayerLayerView()
-        view.backgroundColor = .black
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = gravity
+    func makeUIView(context: Context) -> UIView {
+        let view = engine.makeVideoView()
+        engine.updateVideoView(view, fill: fill)
         return view
     }
 
-    func updateUIView(_ view: PlayerLayerView, context: Context) {
-        view.playerLayer.videoGravity = gravity
+    func updateUIView(_ view: UIView, context: Context) {
+        engine.updateVideoView(view, fill: fill)
     }
-}
-
-final class PlayerLayerView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
 /// The system AirPlay route picker, sized to sit inside a glass circle.

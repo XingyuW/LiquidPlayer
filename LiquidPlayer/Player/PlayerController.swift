@@ -1,12 +1,14 @@
-import AVFoundation
+import Foundation
 import Observation
 
-/// Wraps AVPlayer and publishes the state the controls need.
+/// Publishes the state the controls need and applies the player's rules
+/// (resume position, restart at the end, skip limits, scrubbing). The media
+/// work is done by a `PlaybackEngine`.
 /// The initializer is deliberately cheap; call `start()` when the view appears.
 @MainActor
 @Observable
 final class PlayerController {
-    let player = AVPlayer()
+    let engine: any PlaybackEngine
 
     private(set) var isPlaying = false
     private(set) var currentTime: Double = 0
@@ -15,56 +17,37 @@ final class PlayerController {
     private(set) var isScrubbing = false
     private(set) var errorMessage: String?
 
+    static let unsupportedFormatMessage = "This format is not supported by iPadOS. MP4, M4V and MOV files play best."
+
     private let url: URL
     private let startAt: Double
-    @ObservationIgnored private var timeObserver: Any?
-    @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var started = false
 
-    init(url: URL, startAt: Double) {
+    init(url: URL, startAt: Double, engine: (any PlaybackEngine)? = nil) {
         self.url = url
         self.startAt = startAt
+        self.engine = engine ?? AVFoundationEngine()
     }
 
-    func start(autoplay: Bool = true) {
-        guard !started else { return }
+    /// Loads the media, seeks to the resume position and optionally starts
+    /// playing. The returned task finishes when that is done (tests await it).
+    @discardableResult
+    func start(autoplay: Bool = true) -> Task<Void, Never>? {
+        guard !started else { return nil }
         started = true
 
-        let item = AVPlayerItem(url: url)
-        player.replaceCurrentItem(with: item)
+        engine.onEvent = { [weak self] event in self?.handle(event) }
 
-        timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(value: 1, timescale: 4),
-            queue: .main
-        ) { [weak self] time in
-            MainActor.assumeIsolated { self?.tick(time) }
-        }
-
-        endObserver = NotificationCenter.default.addObserver(
-            forName: AVPlayerItem.didPlayToEndTimeNotification,
-            object: item,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.isPlaying = false }
-        }
-
-        Task {
+        return Task {
             do {
-                let (length, playable) = try await item.asset.load(.duration, .isPlayable)
-                guard playable else {
-                    errorMessage = "This format is not supported by iPadOS. MP4, M4V and MOV files play best."
-                    return
-                }
-                duration = length.seconds.isFinite ? length.seconds : 0
+                duration = try await engine.load(url)
                 if startAt > 5, startAt < duration - 5 {
                     currentTime = startAt
-                    _ = await player.seek(
-                        to: CMTime(seconds: startAt, preferredTimescale: 600),
-                        toleranceBefore: .zero,
-                        toleranceAfter: .zero
-                    )
+                    await engine.seekPrecisely(to: startAt)
                 }
                 if autoplay { play() }
+            } catch PlaybackError.unsupportedFormat {
+                errorMessage = Self.unsupportedFormatMessage
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -72,12 +55,7 @@ final class PlayerController {
     }
 
     func stop() {
-        player.pause()
-        if let timeObserver { player.removeTimeObserver(timeObserver) }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        timeObserver = nil
-        endObserver = nil
-        player.replaceCurrentItem(with: nil)
+        engine.stop()
         isPlaying = false
     }
 
@@ -86,14 +64,14 @@ final class PlayerController {
     func play() {
         if duration > 0, currentTime >= duration - 0.5 {
             currentTime = 0
-            seek(to: 0, precise: true)
+            engine.seek(to: 0, precise: true)
         }
-        player.play()          // plays at `defaultRate`
+        engine.play()
         isPlaying = true
     }
 
     func pause() {
-        player.pause()
+        engine.pause()
         isPlaying = false
     }
 
@@ -104,13 +82,12 @@ final class PlayerController {
     func skip(by delta: Double) {
         let target = min(max(currentTime + delta, 0), max(duration, 0))
         currentTime = target
-        seek(to: target, precise: true)
+        engine.seek(to: target, precise: true)
     }
 
     func setRate(_ newRate: Float) {
         rate = newRate
-        player.defaultRate = newRate
-        if isPlaying { player.rate = newRate }
+        engine.setRate(newRate, applyNow: isPlaying)
     }
 
     // MARK: Scrubbing
@@ -119,32 +96,27 @@ final class PlayerController {
 
     func scrub(to time: Double) {
         currentTime = time
-        seek(to: time, precise: false)   // fast, approximate while dragging
+        engine.seek(to: time, precise: false)   // fast, approximate while dragging
     }
 
     func endScrubbing() {
         isScrubbing = false
-        seek(to: currentTime, precise: true)
+        engine.seek(to: currentTime, precise: true)
     }
 
-    // MARK: Private
+    // MARK: Engine events
 
-    private func seek(to seconds: Double, precise: Bool) {
-        let time = CMTime(seconds: seconds, preferredTimescale: 600)
-        if precise {
-            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
-        } else {
-            player.seek(to: time)
-        }
-    }
-
-    private func tick(_ time: CMTime) {
-        if !isScrubbing, time.seconds.isFinite {
-            currentTime = time.seconds
-        }
-        isPlaying = player.timeControlStatus != .paused
-        if let item = player.currentItem, item.status == .failed {
-            errorMessage = item.error?.localizedDescription ?? "Playback failed."
+    private func handle(_ event: PlaybackEvent) {
+        switch event {
+        case let .tick(time, playing):
+            if !isScrubbing, time.isFinite {
+                currentTime = time
+            }
+            isPlaying = playing
+        case .reachedEnd:
+            isPlaying = false
+        case let .failed(message):
+            errorMessage = message
         }
     }
 }

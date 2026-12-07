@@ -24,7 +24,7 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            PlayerSurface(player: controller.player, gravity: fillScreen ? .resizeAspectFill : .resizeAspect)
+            PlayerSurface(engine: controller.engine, fill: fillScreen)
                 .ignoresSafeArea()
                 .contentShape(.rect)
                 .onTapGesture { toggleControls() }
