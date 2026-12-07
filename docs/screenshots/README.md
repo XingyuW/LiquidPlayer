@@ -5,7 +5,7 @@ Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) si
 | File | What it shows |
 | --- | --- |
 | 01-library.png | Library grid with the ffmpeg test set: thumbnails, glass duration badges, size and date |
-| 02-player-controls-light-frame.png | Player paused in Fill Screen mode over a near-white frame, all glass controls visible |
+| 02-player-controls-light-frame.png | Player paused in Fill Screen mode over a pure-white frame (`Pure White 20s.mp4`), after the scrim fix: white text measures 5.4–5.6:1 (title, speed, time labels) |
 | 03-player-controls-dark-frame.png | Same controls over a near-black frame (0:20) |
 | 04-speed-menu.png | Playback Speed menu open |
 | 05-player-controls-hidden.png | Playback after the 3 s auto-hide; controls and status bar hidden |
@@ -18,3 +18,4 @@ Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) si
 | 12-hevc-mov-playing.png | HEVC (hvc1) MOV playing |
 | 13-unicode-name-playing.png | File named `Café déjà vu 日本語 🎬 clip.mp4` playing, title rendered correctly |
 | 14-mkv-listed.png | A real Matroska file (`Matroska Clip.mkv`, 1.7 MB) listed in the library after the app declared the `org.matroska.mkv` type |
+| 15-player-controls-white-frame-landscape.png | Same pure-white frame in landscape: white text measures 5.4–5.5:1 |
