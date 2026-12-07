@@ -46,7 +46,11 @@ struct PlayerView: View {
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(.hidden)
         .onAppear {
+            #if DEBUG
+            controller.start(autoplay: DebugTestHooks.autoplay)
+            #else
             controller.start()
+            #endif
             scheduleHide()
         }
         .onDisappear {
