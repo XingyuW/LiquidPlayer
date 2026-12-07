@@ -28,6 +28,26 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES">
       <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A10000000000000000000106"
+               BuildableName = "LiquidPlayerTests.xctest"
+               BlueprintName = "LiquidPlayerTests"
+               ReferencedContainer = "container:LiquidPlayer.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A10000000000000000000206"
+               BuildableName = "LiquidPlayerUITests.xctest"
+               BlueprintName = "LiquidPlayerUITests"
+               ReferencedContainer = "container:LiquidPlayer.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
