@@ -7,6 +7,7 @@ struct PlayerView: View {
 
     @Environment(VideoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var controller: PlayerController
     @State private var showControls = true
@@ -94,8 +95,13 @@ struct PlayerView: View {
             hideTask?.cancel()
             nowPlaying?.end()
             nowPlaying = nil
-            library.saveProgress(for: video, time: controller.currentTime, duration: controller.duration)
+            saveProgress()
             controller.stop()
+        }
+        // The system may end the app while it is in the background, so the
+        // position is saved there too, not only when the player closes.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { saveProgress() }
         }
         .onChange(of: controller.isPlaying) { _, playing in
             if playing { scheduleHide() } else { reveal() }
@@ -106,6 +112,10 @@ struct PlayerView: View {
         .onChange(of: controller.duration) { nowPlaying?.update() }
         .onChange(of: controller.rate) { nowPlaying?.update() }
         .onChange(of: Int(controller.currentTime) / 5) { nowPlaying?.update() }
+    }
+
+    private func saveProgress() {
+        library.saveProgress(for: video, time: controller.currentTime, duration: controller.duration)
     }
 
     // MARK: Controls
