@@ -25,6 +25,8 @@ struct PlayerView: View {
             Color.black.ignoresSafeArea()
 
             PlayerSurface(engine: controller.engine, fill: fillScreen)
+                // A new view when the controller falls back to another engine.
+                .id(ObjectIdentifier(controller.engine))
                 .ignoresSafeArea()
                 .contentShape(.rect)
                 .onTapGesture { toggleControls() }

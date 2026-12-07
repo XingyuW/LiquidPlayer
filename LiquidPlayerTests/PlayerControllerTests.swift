@@ -98,6 +98,67 @@ struct PlayerControllerTests {
         #expect(controller.errorMessage == CocoaError(.fileReadCorruptFile).localizedDescription)
     }
 
+    // MARK: fallback engine
+
+    @Test func unsupportedFormatFallsBackToTheSecondEngine() async {
+        let first = FakeEngine()
+        first.loadResult = .failure(PlaybackError.unsupportedFormat)
+        let second = FakeEngine()
+        second.loadResult = .success(90)
+        let controller = PlayerController(url: url, startAt: 0, engine: first, fallback: { second })
+        await controller.start()?.value
+
+        #expect(controller.engine === second)
+        #expect(first.calls == [.load(url), .stop])
+        #expect(first.onEvent == nil)              // the old engine can no longer update the controls
+        #expect(second.calls == [.load(url), .play])
+        #expect(controller.duration == 90)
+        #expect(controller.errorMessage == nil)
+
+        second.send(.tick(time: 3, isPlaying: true))
+        #expect(controller.currentTime == 3)
+    }
+
+    @Test func fallbackThatAlsoFailsShowsTheMessage() async {
+        let first = FakeEngine()
+        first.loadResult = .failure(PlaybackError.unsupportedFormat)
+        let second = FakeEngine()
+        second.loadResult = .failure(PlaybackError.unsupportedFormat)
+        let controller = PlayerController(url: url, startAt: 0, engine: first, fallback: { second })
+        await controller.start()?.value
+
+        #expect(controller.engine === second)
+        #expect(controller.errorMessage == PlayerController.unsupportedFormatMessage)
+        #expect(!second.calls.contains(.play))
+    }
+
+    @Test func otherErrorsDoNotTryTheFallback() async {
+        let first = FakeEngine()
+        first.loadResult = .failure(CocoaError(.fileReadNoPermission))
+        var fallbackMade = false
+        let controller = PlayerController(url: url, startAt: 0, engine: first, fallback: {
+            fallbackMade = true
+            return FakeEngine()
+        })
+        await controller.start()?.value
+
+        #expect(!fallbackMade)
+        #expect(controller.engine === first)
+        #expect(controller.errorMessage == CocoaError(.fileReadNoPermission).localizedDescription)
+    }
+
+    @Test func resumePositionAppliesToTheFallbackEngine() async {
+        let first = FakeEngine()
+        first.loadResult = .failure(PlaybackError.unsupportedFormat)
+        let second = FakeEngine()
+        second.loadResult = .success(120)
+        let controller = PlayerController(url: url, startAt: 60, engine: first, fallback: { second })
+        await controller.start(autoplay: false)?.value
+
+        #expect(second.calls == [.load(url), .seekPrecisely(60)])
+        #expect(controller.currentTime == 60)
+    }
+
     // MARK: transport
 
     @Test func playAtTheEndRestartsFromTheBeginning() async {

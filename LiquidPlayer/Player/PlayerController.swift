@@ -3,12 +3,14 @@ import Observation
 
 /// Publishes the state the controls need and applies the player's rules
 /// (resume position, restart at the end, skip limits, scrubbing). The media
-/// work is done by a `PlaybackEngine`.
+/// work is done by a `PlaybackEngine`, chosen by `PlaybackRouting`; if that
+/// engine cannot open the file, the fallback engine (if any) gets a turn.
 /// The initializer is deliberately cheap; call `start()` when the view appears.
 @MainActor
 @Observable
 final class PlayerController {
-    let engine: any PlaybackEngine
+    /// Replaced once, by the fallback, if the first engine cannot open the file.
+    private(set) var engine: any PlaybackEngine
 
     private(set) var isPlaying = false
     private(set) var currentTime: Double = 0
@@ -17,16 +19,30 @@ final class PlayerController {
     private(set) var isScrubbing = false
     private(set) var errorMessage: String?
 
-    static let unsupportedFormatMessage = "This format is not supported by iPadOS. MP4, M4V and MOV files play best."
+    static let unsupportedFormatMessage = "Liquid Player can’t open this file. It may be damaged, or in a format that isn’t supported."
 
     private let url: URL
     private let startAt: Double
+    @ObservationIgnored private var fallback: (() -> any PlaybackEngine)?
     @ObservationIgnored private var started = false
 
-    init(url: URL, startAt: Double, engine: (any PlaybackEngine)? = nil) {
+    /// With no `engine`, `PlaybackRouting` picks the engines for `url`.
+    init(
+        url: URL,
+        startAt: Double,
+        engine: (any PlaybackEngine)? = nil,
+        fallback: (() -> any PlaybackEngine)? = nil
+    ) {
         self.url = url
         self.startAt = startAt
-        self.engine = engine ?? AVFoundationEngine()
+        if let engine {
+            self.engine = engine
+            self.fallback = fallback
+        } else {
+            let route = PlaybackRouting.engines(for: url)
+            self.engine = route.primary
+            self.fallback = route.fallback
+        }
     }
 
     /// Loads the media, seeks to the resume position and optionally starts
@@ -40,7 +56,7 @@ final class PlayerController {
 
         return Task {
             do {
-                duration = try await engine.load(url)
+                duration = try await load()
                 if startAt > 5, startAt < duration - 5 {
                     currentTime = startAt
                     await engine.seekPrecisely(to: startAt)
@@ -51,6 +67,22 @@ final class PlayerController {
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    /// Opens the file with the current engine, or with the fallback engine if
+    /// the current one reports the format as unsupported.
+    private func load() async throws -> Double {
+        do {
+            return try await engine.load(url)
+        } catch PlaybackError.unsupportedFormat {
+            guard let makeFallback = fallback else { throw PlaybackError.unsupportedFormat }
+            fallback = nil
+            engine.onEvent = nil
+            engine.stop()
+            engine = makeFallback()
+            engine.onEvent = { [weak self] event in self?.handle(event) }
+            return try await engine.load(url)
         }
     }
 
