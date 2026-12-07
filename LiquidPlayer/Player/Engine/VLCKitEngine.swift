@@ -14,6 +14,7 @@ final class VLCKitEngine: PlaybackEngine {
 
     private let player = VLCMediaPlayer()
     private var media: VLCMedia?
+    private weak var videoView: VLCVideoView?
     private var timer: Timer?
     private var duration: Double = 0
 
@@ -85,6 +86,7 @@ final class VLCKitEngine: PlaybackEngine {
             return
         }
         player.time = VLCTime(int: Int32(seconds * 1000))
+        videoView?.playbackStateChanged()
         if player.state == .paused {
             // libVLC moves the clock but keeps showing the old picture while
             // paused; stepping one frame makes it draw the new position.
@@ -102,6 +104,7 @@ final class VLCKitEngine: PlaybackEngine {
     }
 
     func stop() {
+        videoView?.setPictureInPicture(false)
         timer?.invalidate()
         timer = nil
         player.stop()
@@ -110,11 +113,19 @@ final class VLCKitEngine: PlaybackEngine {
     }
 
     func makeVideoView() -> UIView {
-        let view = UIView()
+        let view = VLCVideoView(player: player)
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false   // the player's tap layer handles touches
+        view.onPictureInPictureChange = { [weak self] possible, active in
+            self?.onEvent?(.pictureInPicture(possible: possible, active: active))
+        }
         player.drawable = view
+        videoView = view
         return view
+    }
+
+    func setPictureInPicture(_ active: Bool) {
+        videoView?.setPictureInPicture(active)
     }
 
     /// libVLC has no stretch mode. Telling it the picture has the view's
@@ -160,6 +171,7 @@ final class VLCKitEngine: PlaybackEngine {
     private func poll() {
         let state = player.state
         defer { lastState = state }
+        if state != lastState { videoView?.playbackStateChanged() }
         if !hasMediaTracks, !player.videoTracks.isEmpty || !player.audioTracks.isEmpty {
             hasMediaTracks = true
         }
