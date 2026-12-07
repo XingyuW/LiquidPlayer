@@ -265,6 +265,13 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(message.label.hasPrefix("Can"))
         XCTAssertEqual(app.state, .runningForeground)
 
+        // The transport is removed so it cannot cover the message; Close stays usable.
+        for label in ["Play", "Pause", "Back 10 Seconds", "Forward 10 Seconds"] {
+            XCTAssertFalse(app.buttons[label].exists, "\(label) button is shown over the error")
+        }
+        XCTAssertTrue(message.isHittable, "error message is covered")
+        XCTAssertTrue(closeButton.isHittable)
+
         closeButton.tap()
         XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)

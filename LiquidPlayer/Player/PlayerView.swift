@@ -69,7 +69,11 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             topBar
             Spacer(minLength: 0)
-            transport
+            // A video that failed to load cannot play or skip, and the centred
+            // transport would sit on top of the centred error message.
+            if controller.errorMessage == nil {
+                transport
+            }
             Spacer(minLength: 0)
             scrubber
         }
