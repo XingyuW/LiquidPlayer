@@ -11,6 +11,7 @@ final class AVFoundationEngine: PlaybackEngine {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private weak var videoView: PlayerLayerView?
+    private(set) var pictureInPicture: LayerPictureInPicture?
     private var lifecycleObservers: [NSObjectProtocol] = []
 
     init() {
@@ -33,6 +34,8 @@ final class AVFoundationEngine: PlaybackEngine {
     private(set) var isVideoAttached = true
 
     func setVideoAttached(_ attached: Bool) {
+        // Picture in Picture draws from the layer, so it keeps the player.
+        if !attached, pictureInPicture?.isActive == true { return }
         isVideoAttached = attached
         videoView?.playerLayer.player = attached ? player : nil
     }
@@ -92,6 +95,8 @@ final class AVFoundationEngine: PlaybackEngine {
     }
 
     func stop() {
+        pictureInPicture?.stop()
+        pictureInPicture = nil
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -107,6 +112,10 @@ final class AVFoundationEngine: PlaybackEngine {
         view.backgroundColor = .black
         view.playerLayer.player = isVideoAttached ? player : nil
         videoView = view
+        pictureInPicture = LayerPictureInPicture(layer: view.playerLayer)
+        pictureInPicture?.onChange = { [weak self] possible, active in
+            self?.onEvent?(.pictureInPicture(possible: possible, active: active))
+        }
         return view
     }
 
@@ -116,6 +125,10 @@ final class AVFoundationEngine: PlaybackEngine {
         case .fill: .resizeAspectFill
         case .stretch: .resize
         }
+    }
+
+    func setPictureInPicture(_ active: Bool) {
+        if active { pictureInPicture?.start() } else { pictureInPicture?.stop() }
     }
 
     private func tick(_ time: CMTime) {

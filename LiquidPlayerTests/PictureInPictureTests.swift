@@ -1,3 +1,4 @@
+import AVKit
 import Testing
 import UIKit
 @testable import LiquidPlayer
@@ -33,5 +34,27 @@ struct PictureInPictureTests {
 
         engine.send(.pictureInPicture(possible: true, active: false))
         #expect(!controller.isPictureInPictureActive)
+    }
+
+    /// Picture in Picture draws from the player layer, so going to the Home
+    /// Screen must not take the player off it while it shows.
+    @Test func backgroundKeepsTheLayerWhilePictureInPictureShows() throws {
+        try #require(AVPictureInPictureController.isPictureInPictureSupported())
+        let engine = AVFoundationEngine()
+        let view = try #require(engine.makeVideoView() as? PlayerLayerView)
+        let pictureInPicture = try #require(engine.pictureInPicture)
+
+        var reported: [PlaybackEvent] = []
+        engine.onEvent = { reported.append($0) }
+        pictureInPicture.setActive(true)
+        #expect(reported.last == .pictureInPicture(possible: pictureInPicture.isPossible, active: true))
+
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(view.playerLayer.player === engine.player)
+
+        pictureInPicture.setActive(false)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(view.playerLayer.player == nil)
+        engine.stop()
     }
 }
