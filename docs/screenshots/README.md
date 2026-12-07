@@ -19,3 +19,6 @@ Captured with `xcrun simctl io <UDID> screenshot` on an iPad Pro 13-inch (M5) si
 | 13-unicode-name-playing.png | File named `Café déjà vu 日本語 🎬 clip.mp4` playing, title rendered correctly |
 | 14-mkv-listed.png | A real Matroska file (`Matroska Clip.mkv`, 1.7 MB) listed in the library after the app declared the `org.matroska.mkv` type |
 | 15-player-controls-white-frame-landscape.png | Same pure-white frame in landscape: white text measures 5.4–5.5:1 |
+| 16-vlc-mkv-fill-paused.png | `Matroska Opus 20s.mkv` (H.264 + Opus) playing through VLCKit, paused after Forward 10 s (frame timecode 00:00:09.967, scrubber 0:09), in Fill mode |
+| 17-vlc-webm-playing.png | `WebM VP9 20s.webm` (VP9 + Opus) playing through VLCKit at 0:01 of 0:20 |
+| 18-vlc-avi-playing.png | `Legacy Clip.avi` (MPEG-4 Part 2) playing through VLCKit at 0:01 of 0:05. libVLC never finishes preparsing this file; the engine lets playback decide instead of rejecting it |

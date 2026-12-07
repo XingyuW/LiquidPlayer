@@ -16,7 +16,30 @@ Xcode 26 or later on a Mac, and an iPad (or the iPad simulator) running iPadOS 2
 
 Videos can be imported from the Files app or from Photos with the **+** button, dragged onto the library from another app in Split View, or copied in with Finder (select the iPad in Finder, open the Files tab, and drop videos onto Liquid Player). Imported files live in the app's Documents folder, which also appears in the Files app under On My iPad.
 
-MP4, M4V and MOV play natively. MKV, AVI and WebM are not supported by AVFoundation. They are listed in the library and show "Can't Play This Video" when opened. iPadOS has no built-in type for `.mkv`, so `Info.plist` declares one (`org.matroska.mkv`, conforming to `public.movie`, under `UTImportedTypeDeclarations`). Without it, MKV files would not be listed and the Files picker would grey them out.
+MP4, M4V, MOV and 3GP play with AVFoundation. MKV, AVI, WebM and other containers play with VLCKit (see below). A file neither engine can open shows "Can't Play This Video". iPadOS has no built-in type for `.mkv`, so `Info.plist` declares one (`org.matroska.mkv`, conforming to `public.movie`, under `UTImportedTypeDeclarations`). Without it, MKV files would not be listed and the Files picker would grey them out.
+
+Library thumbnails and durations still come from AVFoundation, so cards for MKV, AVI and WebM files show a placeholder and no duration.
+
+## Playback engines
+
+`PlayerController` keeps the player's rules (resume position, restart at the end, skip limits, scrubbing) and drives a `PlaybackEngine`:
+
+- `AVFoundationEngine` (AVPlayer) for `.mp4`, `.m4v`, `.mov`, `.3gp` and `.3g2`. This keeps hardware decoding, HDR and AirPlay video for the formats iPadOS supports.
+- `VLCKitEngine` (libVLC) for every other extension, and as the fallback when AVFoundation reports one of the native containers as unplayable (for example an MP4 holding a codec iPadOS does not decode).
+
+`PlaybackRouting` makes that choice. When the fallback takes over, the player view swaps in the new engine's video view.
+
+### VLCKit dependency
+
+VLCKit comes from VideoLAN's own Swift package, `https://code.videolan.org/videolan/VLCKit.git`, pinned to exactly **4.0.0-a27**. That is a 4.0 **alpha**, chosen over the stable 3.x line because 4.x has the newer track API, Picture in Picture and dual subtitles. Its `Package.swift` downloads a prebuilt `VLCKit.xcframework` (about 946 MB zipped, 2.8 GB unpacked, every Apple platform) from download.videolan.org and checks it against a SHA-256 checksum. Xcode keeps it in DerivedData (or `build/SourcePackages` with the command line below), never in this repository. The first build after cloning resolves it, which takes a while. `Package.resolved` is committed so everyone gets the same revision.
+
+VLCKit is a dynamic framework of about 47 MB per device architecture, so it makes the app that much larger. It is licensed under the **LGPL 2.1** (libVLC's plugins are LGPL or GPL), which has obligations if the app is distributed. Check them before shipping, in particular for the App Store.
+
+Known differences from the AVFoundation engine:
+
+- Picture in Picture, AirPlay video and track selection are not wired up yet.
+- When a file ends, libVLC clears the picture instead of keeping the last frame.
+- libVLC cannot draw a new position while paused, so a seek while paused steps one frame forward to show it.
 
 ## Structure
 
@@ -26,15 +49,19 @@ MP4, M4V and MOV play natively. MKV, AVI and WebM are not supported by AVFoundat
 | `Library/VideoLibrary.swift` | File storage, import, delete, resume positions |
 | `Library/LibraryView.swift` | Grid, search, import menu, empty state |
 | `Library/VideoCard.swift` | Thumbnail card with glass duration badge |
-| `Player/PlayerController.swift` | AVPlayer wrapper (time, rate, seeking) |
+| `Player/PlayerController.swift` | Player state and rules (resume, skip, scrubbing, fallback) |
 | `Player/PlayerView.swift` | Full screen player with glass controls |
-| `Player/PlayerSurface.swift` | AVPlayerLayer host and AirPlay button |
+| `Player/PlayerSurface.swift` | Hosts the engine's video view; AirPlay button |
+| `Player/Engine/PlaybackEngine.swift` | The engine protocol and its events |
+| `Player/Engine/PlaybackRouting.swift` | Chooses the engine (and fallback) for a file |
+| `Player/Engine/AVFoundationEngine.swift` | AVPlayer engine |
+| `Player/Engine/VLCKitEngine.swift` | libVLC engine |
 
 ## Tests
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`.
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; and `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media).
 - `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, resume, the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
