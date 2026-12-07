@@ -1,0 +1,304 @@
+import XCTest
+
+/// End to end tests on the simulator. Every test launches the app with the
+/// DEBUG-only `-UITestResetLibrary` argument (and `-UITestSeedVideos` where it
+/// needs videos), so each one starts from a known library. See
+/// `LiquidPlayer/Support/DebugTestHooks.swift`.
+final class LiquidPlayerUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    /// Files the seed hook writes that the library lists.
+    /// (`Broken Clip.mkv` is also written, but the library does not list .mkv.)
+    private let listedTitles = ["Sample Alpha", "Sample Beta", "Sample Gamma", "Unsupported Clip"]
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    override func tearDownWithError() throws {
+        if let run = testRun, run.failureCount > 0 {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.lifetime = .keepAlways
+            add(shot)
+            print("UI TREE AT FAILURE:\n\(app.debugDescription)")
+        }
+    }
+
+    // MARK: Helpers
+
+    private func launch(seeded: Bool) {
+        app.launchArguments = ["-UITestResetLibrary"] + (seeded ? ["-UITestSeedVideos"] : [])
+        app.launch()
+    }
+
+    /// Library cards: their combined label always contains "size · date" or "Resume at".
+    private var cards: XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS ' · ' OR label CONTAINS 'Resume at'"))
+    }
+
+    private func card(_ title: String) -> XCUIElement {
+        cards.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+    }
+
+    private func waitForCardCount(_ count: Int, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in self.cards.count == count }, object: nil)
+        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
+        XCTAssertEqual(result, .completed, "expected \(count) cards, found \(cards.count)", file: file, line: line)
+    }
+
+    private var closeButton: XCUIElement { app.buttons["Close"] }
+    private var playButton: XCUIElement { app.buttons["Play"] }
+    private var pauseButton: XCUIElement { app.buttons["Pause"] }
+    private var speedMenu: XCUIElement { app.buttons["Playback Speed"] }
+
+    private func openPlayer(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let target = card(title)
+        XCTAssertTrue(target.waitForExistence(timeout: 15), "card \(title) missing", file: file, line: line)
+        target.tap()
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 10), "player did not open", file: file, line: line)
+    }
+
+    /// The controls fade out 3 s after playback starts. Hidden controls stay
+    /// in the accessibility tree but are not hittable, so tap an empty part of
+    /// the video (which toggles them) to bring them back first.
+    private func revealControls() {
+        guard !closeButton.isHittable else { return }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline, !closeButton.isHittable { usleep(100_000) }
+    }
+
+    /// Taps a player control and waits for `done`, revealing the controls
+    /// first and retrying if they faded out between the check and the tap.
+    private func tap(_ button: XCUIElement, until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<3 {
+            revealControls()
+            guard button.isHittable else { continue }
+            button.tap()
+            let deadline = Date().addingTimeInterval(2)
+            while Date() < deadline {
+                if done() { return }
+                usleep(100_000)
+            }
+        }
+        XCTFail("tapping \(button) had no effect", file: file, line: line)
+    }
+
+    private func pausePlayback() {
+        XCTAssertTrue(pauseButton.waitForExistence(timeout: 10), "player did not start playing")
+        tap(pauseButton) { self.playButton.exists }
+    }
+
+    /// The elapsed time label: the m:ss text on the slider's row that does not start with "-".
+    /// (Duration badges of the library cards behind the player also match m:ss.)
+    private func elapsedLabel() -> String? {
+        let slider = app.sliders.firstMatch
+        guard slider.exists else { return nil }
+        let row = slider.frame.midY
+        let texts = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]+:[0-9]{2}(:[0-9]{2})?$"))
+        for index in 0..<texts.count {
+            let text = texts.element(boundBy: index)
+            if abs(text.frame.midY - row) < 25, text.frame.maxX < slider.frame.minX + 5 {
+                return text.label
+            }
+        }
+        return nil
+    }
+
+    private func seconds(_ label: String) -> Int {
+        label.split(separator: ":").reduce(0) { $0 * 60 + Int($1)! }
+    }
+
+    private func elapsedSeconds() -> Int? { elapsedLabel().map(seconds) }
+
+    private func waitForElapsed(_ expected: Int, timeout: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if elapsedSeconds() == expected { return }
+            usleep(100_000)
+        }
+        XCTFail("elapsed label is \(elapsedLabel() ?? "missing"), expected \(expected) s", file: file, line: line)
+    }
+
+    // MARK: 8a Empty library
+
+    func testEmptyLibraryShowsEmptyStateAndImportButtons() {
+        launch(seeded: false)
+        XCTAssertTrue(app.staticTexts["No Videos Yet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Import from Files"].exists)
+        XCTAssertTrue(app.buttons["Import from Photos"].exists)
+        XCTAssertTrue(app.buttons["Import from Files"].isHittable)
+        XCTAssertTrue(app.buttons["Import from Photos"].isHittable)
+        XCTAssertEqual(cards.count, 0)
+
+        // The toolbar + menu offers the same two imports.
+        app.buttons["Add Videos"].tap()
+        XCTAssertTrue(app.buttons["Import from Files"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Import from Photos"].exists)
+    }
+
+    // MARK: 8b Seeded library and search
+
+    func testSeededLibraryShowsOneCardPerVideoAndSearchFilters() {
+        launch(seeded: true)
+        XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 15))
+        waitForCardCount(listedTitles.count)
+        for title in listedTitles {
+            XCTAssertTrue(card(title).exists, "missing card for \(title)")
+        }
+        XCTAssertFalse(app.staticTexts["No Videos Yet"].exists)
+
+        let search = app.searchFields["Search videos"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("beta")                      // case insensitive
+        waitForCardCount(1)
+        XCTAssertTrue(card("Sample Beta").exists)
+        XCTAssertFalse(card("Sample Alpha").exists)
+
+        search.typeText(XCUIKeyboardKey.delete.rawValue.repeated(4) + "Sample")
+        waitForCardCount(3)
+        XCTAssertFalse(card("Unsupported Clip").exists)
+
+        search.typeText(XCUIKeyboardKey.delete.rawValue.repeated(6) + "zzz")
+        waitForCardCount(0)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'No Results'")).firstMatch
+            .waitForExistence(timeout: 5))
+    }
+
+    // MARK: 8c Player controls
+
+    func testPlayerTransportSpeedAndClose() {
+        launch(seeded: true)
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(app.staticTexts["Sample Alpha"].exists)
+
+        // Autoplay, then pause/play toggles.
+        pausePlayback()
+        tap(playButton) { self.pauseButton.exists }
+        tap(pauseButton) { self.playButton.exists }
+
+        // While paused the controls stay visible and the time is stable.
+        let start = try! XCTUnwrap(elapsedSeconds())
+        XCTAssertLessThan(start, 40)
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(start + 10)
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(start + 20)
+        app.buttons["Back 10 Seconds"].tap()
+        waitForElapsed(start + 10)
+        app.buttons["Back 10 Seconds"].tap()
+        waitForElapsed(start)
+
+        // Speed menu changes the rate label.
+        XCTAssertTrue(speedMenu.staticTexts["1×"].exists)
+        speedMenu.tap()
+        let option = app.buttons["1.5×"]
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "speed options did not appear")
+        option.tap()
+        XCTAssertTrue(speedMenu.staticTexts["1.5×"].waitForExistence(timeout: 5))
+        XCTAssertFalse(speedMenu.staticTexts["1×"].exists)
+
+        // Close returns to the library.
+        closeButton.tap()
+        XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 10))
+        XCTAssertFalse(closeButton.waitForExistence(timeout: 2))
+    }
+
+    // MARK: 8d Resume
+
+    /// Uses `-UITestNoAutoplay` so the player opens paused: with autoplay,
+    /// XCUITest's own idle waits (about 2 s after a tap) let playback run past
+    /// the start point before the first read, so ±1 s could not be measured.
+    /// The seek to the resume position is the same with or without autoplay.
+    func testClosingMidVideoOffersResumeAndReopensThere() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        waitForElapsed(0)
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(10)
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(20)
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(30)
+        let saved = 30
+        closeButton.tap()
+
+        let resumeText = "Resume at 0:30"
+        let resumed = cards.matching(NSPredicate(format: "label CONTAINS 'Sample Alpha' AND label CONTAINS %@", resumeText)).firstMatch
+        XCTAssertTrue(resumed.waitForExistence(timeout: 10), "card does not show \(resumeText)")
+        // Other cards are unaffected.
+        XCTAssertFalse(card("Sample Beta").label.contains("Resume at"))
+
+        // Reopen: the player must open at the saved time, within 1 s.
+        resumed.tap()
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
+        var reopened: Int?
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if let value = elapsedSeconds(), value > 0 { reopened = value; break }
+            usleep(100_000)
+        }
+        let start = try! XCTUnwrap(reopened, "time never left 0:00")
+        XCTAssertLessThanOrEqual(abs(start - saved), 1, "reopened at \(start) s, saved \(saved) s")
+
+        // Playing continues forward from there, not from the beginning.
+        tap(playButton) { self.pauseButton.exists }
+        sleep(2)
+        tap(pauseButton) { self.playButton.exists }
+        let after = try! XCTUnwrap(elapsedSeconds())
+        XCTAssertGreaterThan(after, saved)
+        XCTAssertLessThan(after, saved + 10)
+    }
+
+    // MARK: 8e Unsupported file
+
+    func testUnsupportedFileShowsErrorWithoutCrashing() {
+        launch(seeded: true)
+        openPlayer("Unsupported Clip")
+        let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Play This Video'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        XCTAssertTrue(message.label.hasPrefix("Can"))
+        XCTAssertEqual(app.state, .runningForeground)
+
+        closeButton.tap()
+        XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    // MARK: 8f Delete
+
+    func testDeleteFromContextMenuAsksThenRemovesCard() {
+        launch(seeded: true)
+        let target = card("Sample Beta")
+        XCTAssertTrue(target.waitForExistence(timeout: 15))
+        waitForCardCount(listedTitles.count)
+
+        target.press(forDuration: 1.2)
+        let menuDelete = app.buttons["Delete"]
+        XCTAssertTrue(menuDelete.waitForExistence(timeout: 5), "context menu has no Delete")
+        menuDelete.tap()
+
+        // Confirmation is shown and nothing is deleted yet.
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sample Beta' AND label BEGINSWITH 'Delete'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "no confirmation dialog")
+        XCTAssertTrue(app.staticTexts["The file will be removed from this iPad."].exists)
+        XCTAssertTrue(card("Sample Beta").exists)
+
+        let confirm = app.buttons.matching(identifier: "Delete").firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+
+        waitForCardCount(listedTitles.count - 1)
+        XCTAssertFalse(card("Sample Beta").exists)
+        XCTAssertTrue(card("Sample Alpha").exists)
+    }
+}
+
+private extension String {
+    func repeated(_ count: Int) -> String { String(repeating: self, count: count) }
+}
