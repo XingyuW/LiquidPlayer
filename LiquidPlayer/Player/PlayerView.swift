@@ -28,7 +28,13 @@ struct PlayerView: View {
                 // A new view when the controller falls back to another engine.
                 .id(ObjectIdentifier(controller.engine))
                 .ignoresSafeArea()
+                // libVLC adds its own touch-handling views inside the surface,
+                // so taps are caught by a layer above it instead.
+                .allowsHitTesting(false)
+
+            Color.clear
                 .contentShape(.rect)
+                .ignoresSafeArea()
                 .onTapGesture { toggleControls() }
 
             if let message = controller.errorMessage {
