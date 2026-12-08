@@ -76,6 +76,23 @@ The app name and the category are already searched, so "Liquid", "Player", "Phot
 mkv,avi,webm,subtitles,srt,dual subtitle,movie,media,pip,smb,hls,stream,codec,offline,files,mp4
 ```
 
+## App Review notes (4000 characters)
+
+Goes in the version page's App Review Information → Notes. Only Apple's reviewers see it.
+
+```
+Liquid Player plays the user's own video files and network streams. It ships with no content and needs no account or sign-in.
+
+To try it without any videos on the device:
+1. In the library, tap + and choose Open Network Stream…
+2. Enter Apple's public HLS example: https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8
+3. The stream plays with the Liquid Glass controls. The Quality menu and the Subtitles menu list its variants and caption tracks.
+
+To try local files: tap + and choose Import from Files or Import from Photos, then tap the video's card to open its page, and Play.
+
+Google Cast needs a Chromecast or Google TV on the same Wi-Fi network; the Local Network permission is requested only when the Cast button is first tapped. AirPlay uses the system AirPlay menu.
+```
+
 ## Before pasting
 
 - **AirPlay and Cast** have not been tried with a real Apple TV or Chromecast (see the README). Try them from the TestFlight build first, or delete the "ON THE BIG SCREEN" section until they have been.
