@@ -173,8 +173,14 @@ struct SubtitleControllerTests {
         subtitles.playbackChanged(time: 0.1, playing: true, rate: 1)
         #expect(subtitles.primaryCues.map(\.text) == ["First"])
         // No further update from the engine: the controller's own timer
-        // switches the cue at 0.3 s.
-        try await Task.sleep(for: .milliseconds(400))
+        // switches the cue at 0.3 s. Wait for it rather than sleeping a fixed
+        // 0.4 s: with the other suites running, the main thread can be busy
+        // for seconds, and the test's wake-up can then run before the
+        // overdue timer. A controller without the timer still fails.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while subtitles.primaryCues.map(\.text) != ["Second"], ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(subtitles.primaryCues.map(\.text) == ["Second"])
         subtitles.stop()
     }
