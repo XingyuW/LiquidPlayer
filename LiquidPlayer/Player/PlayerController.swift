@@ -22,6 +22,14 @@ final class PlayerController {
     /// Goes up by one each time the video plays to its end.
     private(set) var endCount = 0
     private(set) var isPictureInPictureActive = false
+    /// The file's chapters, empty until the engine has read them.
+    private(set) var chapters: [Chapter] = []
+    /// Intros and end credits found from the chapter names.
+    private(set) var skippableSegments: [SkippableSegment] = []
+    /// The kinds of segment skipped as soon as they start playing.
+    var autoSkip: Set<SkippableSegment.Kind> = []
+    /// Segments already skipped automatically: going back into one plays it.
+    @ObservationIgnored private var autoSkipped: [SkippableSegment] = []
 
     static let unsupportedFormatMessage = "Liquid Player can’t open this file. It may be damaged, or in a format that isn’t supported."
 
@@ -138,6 +146,42 @@ final class PlayerController {
         engine.setRate(newRate, applyNow: isPlaying)
     }
 
+    // MARK: Chapters
+
+    /// The chapter playing now, if the file has chapters.
+    var currentChapterIndex: Int? { Chapter.index(at: currentTime, in: chapters) }
+
+    /// The intro or credits playing now, offered for skipping.
+    var activeSegment: SkippableSegment? {
+        isScrubbing ? nil : SkippableSegment.active(at: currentTime, in: skippableSegments)
+    }
+
+    func goToChapter(_ index: Int) {
+        guard chapters.indices.contains(index) else { return }
+        seek(to: chapters[index].start)
+    }
+
+    /// Skips the intro or credits playing now.
+    func skipActiveSegment() {
+        if let segment = activeSegment { skip(past: segment) }
+    }
+
+    /// Credits that run to the end finish the video, so Repeat and Play Next
+    /// carry on as if it had played out. The engine stops just short of the
+    /// end, where both engines can pause and seek normally.
+    private func skip(past segment: SkippableSegment) {
+        guard duration > 0, segment.end >= duration - 0.5 else {
+            seek(to: segment.end)
+            return
+        }
+        engine.pause()
+        let parked = max(duration - 0.25, 0)
+        engine.seek(to: parked, precise: true)
+        currentTime = parked
+        isPlaying = false
+        endCount += 1
+    }
+
     // MARK: Scrubbing
 
     func beginScrubbing() { isScrubbing = true }
@@ -161,6 +205,11 @@ final class PlayerController {
                 currentTime = time
             }
             isPlaying = playing
+            if playing, let segment = activeSegment, autoSkip.contains(segment.kind),
+               !autoSkipped.contains(segment) {
+                autoSkipped.append(segment)
+                skip(past: segment)
+            }
         case let .durationChanged(seconds):
             if seconds.isFinite, seconds > 0 { duration = seconds }
         case .reachedEnd:
@@ -171,6 +220,9 @@ final class PlayerController {
         case let .pictureInPicture(possible, active):
             canPictureInPicture = possible
             isPictureInPictureActive = active
+        case let .chaptersChanged(list):
+            chapters = list
+            skippableSegments = SkippableSegment.find(in: list)
         }
     }
 }

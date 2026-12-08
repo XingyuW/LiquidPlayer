@@ -44,7 +44,19 @@ enum PlayerSettings {
     /// A `PlaybackQueue.Repeat` raw value.
     static let repeatKey = "repeatMode"
     static let shuffleKey = "shuffle"
-    static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey, playNextKey, repeatKey, shuffleKey]
+    /// Whether intros and end credits are skipped without asking.
+    static let autoSkipIntroKey = "skipIntrosAutomatically"
+    static let autoSkipCreditsKey = "skipCreditsAutomatically"
+    static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey, playNextKey, repeatKey, shuffleKey,
+                          autoSkipIntroKey, autoSkipCreditsKey]
+
+    /// The segment kinds to skip automatically, from the two settings.
+    static func autoSkipKinds(intro: Bool, credits: Bool) -> Set<SkippableSegment.Kind> {
+        var kinds: Set<SkippableSegment.Kind> = []
+        if intro { kinds.insert(.intro) }
+        if credits { kinds.insert(.credits) }
+        return kinds
+    }
 
     static let defaultSkip = 10
     /// The skip lengths offered, each with a matching SF Symbol.

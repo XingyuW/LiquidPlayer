@@ -67,6 +67,9 @@ enum PlaybackEvent: Equatable {
     /// Whether Picture in Picture can start now, and whether it is showing
     /// (or starting).
     case pictureInPicture(possible: Bool, active: Bool)
+    /// The file's chapters, once the engine has read them. Not sent for a
+    /// file without chapters.
+    case chaptersChanged([Chapter])
 }
 
 enum PlaybackError: Error, Equatable {
