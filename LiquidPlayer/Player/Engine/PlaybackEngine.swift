@@ -44,11 +44,16 @@ protocol PlaybackEngine: AnyObject {
     /// A frame at `seconds`, at most `width` pixels wide, for the preview
     /// shown while dragging the scrubber. Nil if the engine cannot make one.
     func previewImage(at seconds: Double, width: CGFloat) async -> CGImage?
+
+    /// Plays `track` (one from `.tracksChanged`) instead of the other
+    /// tracks of its kind.
+    func selectTrack(_ track: MediaTrack)
 }
 
 extension PlaybackEngine {
     func setPictureInPicture(_ active: Bool) {}
     func previewImage(at seconds: Double, width: CGFloat) async -> CGImage? { nil }
+    func selectTrack(_ track: MediaTrack) {}
 }
 
 /// How an engine draws the picture into its video view.
@@ -75,6 +80,9 @@ enum PlaybackEvent: Equatable {
     /// The file's chapters, once the engine has read them. Not sent for a
     /// file without chapters.
     case chaptersChanged([Chapter])
+    /// The media's audio and video tracks, once the engine has read them,
+    /// with the ones playing selected.
+    case tracksChanged([MediaTrack])
 }
 
 enum PlaybackError: Error, Equatable {

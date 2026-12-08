@@ -31,6 +31,15 @@ final class PlayerController {
     /// Segments already skipped automatically: going back into one plays it.
     @ObservationIgnored private var autoSkipped: [SkippableSegment] = []
 
+    /// The media's audio and video tracks, empty until the engine has read them.
+    private(set) var tracks: [MediaTrack] = []
+    var audioTracks: [MediaTrack] { tracks.filter { $0.kind == .audio } }
+    var videoTracks: [MediaTrack] { tracks.filter { $0.kind == .video } }
+    /// Languages to choose the audio track by when the tracks arrive, best
+    /// first. Empty keeps the track the file marks as its default.
+    var preferredAudioLanguages: [String] = []
+    @ObservationIgnored private var appliedAudioPreference = false
+
     /// Frames shown above the scrubber while seeking, made by the engine
     /// playing (the fallback engine's, after a fallback).
     @ObservationIgnored private(set) lazy var preview = SeekPreview { [weak self] time in
@@ -101,6 +110,7 @@ final class PlayerController {
             engine.onEvent = nil
             engine.stop()
             engine = makeFallback()
+            tracks = []
             canPictureInPicture = false
             isPictureInPictureActive = false
             engine.onEvent = { [weak self] event in self?.handle(event) }
@@ -236,6 +246,31 @@ final class PlayerController {
         case let .chaptersChanged(list):
             chapters = list
             skippableSegments = SkippableSegment.find(in: list)
+        case let .tracksChanged(list):
+            tracks = list
+            applyAudioPreference()
+        }
+    }
+
+    // MARK: Tracks
+
+    /// Plays `track` instead of the other tracks of its kind.
+    func selectTrack(_ track: MediaTrack) {
+        engine.selectTrack(track)
+        tracks = tracks.map { other in
+            var other = other
+            if other.kind == track.kind { other.isSelected = other.id == track.id }
+            return other
+        }
+    }
+
+    /// Once per video, when its audio tracks are first known.
+    private func applyAudioPreference() {
+        guard !appliedAudioPreference, !audioTracks.isEmpty else { return }
+        appliedAudioPreference = true
+        if let wanted = TrackLanguage.preferredTrack(audioTracks, preferred: preferredAudioLanguages),
+           !wanted.isSelected {
+            selectTrack(wanted)
         }
     }
 }

@@ -52,9 +52,36 @@ enum PlayerSettings {
     static let swipeBrightnessKey = "swipeLeftSideForBrightness"
     static let swipeVolumeKey = "swipeRightSideForVolume"
     static let doubleTapSkipKey = "doubleTapSidesToSkip"
+    static let preferredAudioLanguageKey = "preferredAudioLanguage"
+    static let spatializeStereoKey = "spatializeStereo"
     static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey, playNextKey, repeatKey, shuffleKey,
                           autoSkipIntroKey, autoSkipCreditsKey,
-                          swipeSeekKey, swipeBrightnessKey, swipeVolumeKey, doubleTapSkipKey]
+                          swipeSeekKey, swipeBrightnessKey, swipeVolumeKey, doubleTapSkipKey,
+                          preferredAudioLanguageKey, spatializeStereoKey]
+
+    /// The stored audio language that means the file's default track.
+    static let fileDefaultLanguage = ""
+    /// The stored audio language that means the languages set for the device.
+    static let deviceLanguage = "device"
+    /// Languages offered for audio, besides the two above.
+    static let audioLanguageChoices = ["en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh", "ru",
+                                       "ar", "hi", "nl", "sv", "pl", "tr"]
+
+    /// The languages to choose an audio track by, best first, for the stored
+    /// choice. Empty keeps the file's default track.
+    static func preferredAudioLanguages(_ stored: String,
+                                        device: [String] = Locale.preferredLanguages) -> [String] {
+        switch stored {
+        case fileDefaultLanguage: []
+        case deviceLanguage: device
+        default: [stored]
+        }
+    }
+
+    /// Whether mono and stereo audio are spatialized too (on by default).
+    static func spatializeStereo(_ defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: spatializeStereoKey) as? Bool ?? true
+    }
 
     /// The swipe controls turned on in Settings.
     static func swipeControls(seek: Bool, brightness: Bool, volume: Bool) -> Set<SwipeControl> {

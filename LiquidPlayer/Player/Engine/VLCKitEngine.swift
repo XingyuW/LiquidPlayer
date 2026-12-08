@@ -30,6 +30,8 @@ final class VLCKitEngine: PlaybackEngine {
     /// libVLC lists chapters only once the media is open; it is asked on
     /// each poll until it has, for the first few seconds.
     private var chapterPollsLeft = 20
+    /// How many tracks were last reported; libVLC adds them as it finds them.
+    private var reportedTrackCount = 0
 
     /// How long to wait for VLC to read the file's tracks and length before
     /// letting playback decide.
@@ -198,6 +200,70 @@ final class VLCKitEngine: PlaybackEngine {
         onEvent?(.chaptersChanged(Chapter.normalized(raw, duration: duration)))
     }
 
+    // MARK: Tracks
+
+    private func reportTracksIfChanged() {
+        let audio = player.audioTracks, video = player.videoTracks
+        guard audio.count + video.count != reportedTrackCount else { return }
+        reportedTrackCount = audio.count + video.count
+        onEvent?(.tracksChanged(audio.map { Self.track($0, kind: .audio) } + video.map { Self.track($0, kind: .video) }))
+    }
+
+    private static func track(_ track: VLCMediaPlayer.Track, kind: MediaTrack.Kind) -> MediaTrack {
+        let description = track.codecName()
+        let codec = codecName(vlcFourCC: track.codec) ?? (description.isEmpty ? nil : description)
+        let channels = track.audio.map { Int($0.channelsNumber) }
+        return MediaTrack(id: track.trackId, kind: kind, name: trackTitle(track.trackName), language: track.language,
+                          channels: channels, codec: codec, isSelected: track.isSelected)
+    }
+
+    /// libVLC names a track "Track 1 - [English]", or "Commentary - [English]"
+    /// when the file titles it. The menu shows the language itself, so only
+    /// the title part is kept ("Track 1" is then left out as a generic name).
+    static func trackTitle(_ name: String) -> String? {
+        let title = name.replacingOccurrences(of: #" - \[[^\]]*\]$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return title.isEmpty ? nil : title
+    }
+
+    /// The same short names the AVFoundation engine gives, for libVLC's
+    /// four-character codes (libVLC stores the first character in the
+    /// lowest byte). Others keep libVLC's own description.
+    static func codecName(vlcFourCC code: UInt32) -> String? {
+        let bytes = withUnsafeBytes(of: code.littleEndian, Array.init)
+        guard let text = String(bytes: bytes, encoding: .ascii) else { return nil }
+        switch text {
+        case "mp4a": return "AAC"
+        case "alac": return "ALAC"
+        case "flac": return "FLAC"
+        case "a52 ": return "Dolby Digital"
+        case "eac3": return "Dolby Digital Plus"
+        case "mlp ", "trhd": return "Dolby TrueHD"
+        case "dts ": return "DTS"
+        case "Opus": return "Opus"
+        case "vorb": return "Vorbis"
+        case "mpga": return "MPEG Audio"   // layer 1, 2 or 3
+        case "mp3 ": return "MP3"
+        case "h264": return "H.264"
+        case "hevc": return "HEVC"
+        case "av01": return "AV1"
+        case "VP90": return "VP9"
+        case "VP80": return "VP8"
+        case "mp4v": return "MPEG-4"
+        default: return nil
+        }
+    }
+
+    /// The tracks libVLC is playing.
+    var selectedTrackIDs: [String] {
+        (player.audioTracks + player.videoTracks).filter(\.isSelected).map(\.trackId)
+    }
+
+    func selectTrack(_ track: MediaTrack) {
+        let tracks = track.kind == .audio ? player.audioTracks : player.videoTracks
+        tracks.first { $0.trackId == track.id }?.isSelectedExclusively = true
+    }
+
     private func poll() {
         let state = player.state
         defer { lastState = state }
@@ -213,6 +279,7 @@ final class VLCKitEngine: PlaybackEngine {
                 onEvent?(.durationChanged(duration))
             }
             if chapterPollsLeft > 0 { readChapters() }
+            reportTracksIfChanged()
             if let ms = player.time.value?.doubleValue {
                 onEvent?(.tick(time: ms / 1000, isPlaying: state == .playing))
             }

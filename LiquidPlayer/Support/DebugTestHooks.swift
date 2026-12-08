@@ -12,8 +12,9 @@ import Foundation
 ///   generated H.264 videos plus two files that are not real videos:
 ///   `Unsupported Clip.avi` and `Broken Clip.mkv` (both listed, neither can
 ///   play). Sample Alpha has four chapters: Intro, Part One, Part Two and
-///   End Credits. The videos are generated once per install and cached in
-///   Library/Caches/UITestSeed-2.
+///   End Credits. Sample Gamma has two audio tracks: English stereo (the
+///   default) and Japanese 5.1. The videos are generated once per install and
+///   cached in Library/Caches/UITestSeed-3.
 /// - `-UITestNoAutoplay`: the player opens paused (after seeking to the resume
 ///   position) instead of starting playback, so a test can read the start time
 ///   without racing playback.
@@ -44,6 +45,12 @@ enum DebugTestHooks {
                              (title: "Part Two", start: 30), (title: "End Credits", start: 50)],
     ]
 
+    /// Audio tracks written into a seeded video, by file name.
+    static let sampleAudio: [String: [TestAudio]] = [
+        "Sample Gamma.mp4": [TestAudio(language: "eng"),
+                             TestAudio(language: "jpn", channels: 6, frequency: 660)],
+    ]
+
     static func applyLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) {
         let folder = URL.documentsDirectory
         if arguments.contains(resetArgument) { reset(folder) }
@@ -64,7 +71,7 @@ enum DebugTestHooks {
         let existing = (try? fm.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
         guard existing.filter({ !$0.hasPrefix(".") }).isEmpty else { return }
 
-        let cache = URL.cachesDirectory.appending(path: "UITestSeed-2", directoryHint: .isDirectory)
+        let cache = URL.cachesDirectory.appending(path: "UITestSeed-3", directoryHint: .isDirectory)
         try? fm.createDirectory(at: cache, withIntermediateDirectories: true)
 
         for (index, sample) in samples.enumerated() {
@@ -72,7 +79,8 @@ enum DebugTestHooks {
             if !fm.fileExists(atPath: cached.path(percentEncoded: false)) {
                 do {
                     try writeVideo(to: cached, seconds: sample.seconds, type: sample.type, seed: index,
-                                   chapters: sampleChapters[sample.name] ?? [])
+                                   chapters: sampleChapters[sample.name] ?? [],
+                                   audio: sampleAudio[sample.name] ?? [])
                 } catch {
                     NSLog("DebugTestHooks: could not write %@: %@", sample.name, String(describing: error))
                     continue
@@ -85,11 +93,23 @@ enum DebugTestHooks {
         }
     }
 
+    /// An audio track for `writeVideo`: a tone on every channel.
+    struct TestAudio {
+        /// ISO 639-2 code, as files store it ("eng", "jpn").
+        var language: String
+        var channels: Int = 2
+        var format: AudioFormatID = kAudioFormatMPEG4AAC
+        var frequency: Double = 440
+    }
+
     /// Writes a small H.264 video whose colour changes every second,
     /// alternating light and dark frames, with `chapters` (titles and start
-    /// times in seconds) as a chapter track if any are given.
+    /// times in seconds) as a chapter track if any are given, and `audio`
+    /// tracks. Two or more audio tracks are written as alternatives to each
+    /// other, the first being the default, as multi-language files are.
     static func writeVideo(to url: URL, seconds: Int, type: AVFileType, seed: Int,
-                           chapters: [(title: String, start: Int)] = []) throws {
+                           chapters: [(title: String, start: Int)] = [],
+                           audio: [TestAudio] = []) throws {
         try? FileManager.default.removeItem(at: url)
         let width = 320, height = 180
         let fps: Int32 = 10
@@ -111,6 +131,12 @@ enum DebugTestHooks {
         )
         writer.add(input)
         let chapterTrack = chapters.isEmpty ? nil : try ChapterTrack(writer: writer, video: input)
+        let audioTracks = try audio.map { try AudioTrack(writer: writer, spec: $0) }
+        if audioTracks.count > 1 {
+            let group = AVAssetWriterInputGroup(inputs: audioTracks.map(\.input), defaultInput: audioTracks[0].input)
+            guard writer.canAdd(group) else { throw CocoaError(.fileWriteUnknown) }
+            writer.add(group)
+        }
         guard writer.startWriting() else {
             throw writer.error ?? CocoaError(.fileWriteUnknown)
         }
@@ -142,6 +168,10 @@ enum DebugTestHooks {
         if let chapterTrack {
             finished.enter()
             chapterTrack.write(chapters, length: seconds) { finished.leave() }
+        }
+        for track in audioTracks {
+            finished.enter()
+            track.write(seconds: seconds) { finished.leave() }
         }
         finished.wait()
 
@@ -176,6 +206,113 @@ enum DebugTestHooks {
         }
         CVPixelBufferUnlockBaseAddress(buffer, [])
         adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: fps))
+    }
+
+    /// An audio track holding a tone, encoded as `spec` says.
+    private final class AudioTrack: @unchecked Sendable {
+        static let sampleRate = 48_000
+        let input: AVAssetWriterInput
+        let spec: TestAudio
+        let format: CMAudioFormatDescription
+
+        init(writer: AVAssetWriter, spec: TestAudio) throws {
+            self.spec = spec
+            let layout = Self.layoutData(channels: spec.channels)
+            var settings: [String: Any] = [
+                AVFormatIDKey: spec.format,
+                AVSampleRateKey: Self.sampleRate,
+                AVNumberOfChannelsKey: spec.channels,
+            ]
+            if let layout { settings[AVChannelLayoutKey] = layout }
+            if spec.format == kAudioFormatAppleLossless { settings[AVEncoderBitDepthHintKey] = 16 }
+            input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+            input.expectsMediaDataInRealTime = false
+            input.languageCode = spec.language
+            guard writer.canAdd(input) else { throw CocoaError(.fileWriteUnknown) }
+            writer.add(input)
+
+            var description = AudioStreamBasicDescription(
+                mSampleRate: Double(Self.sampleRate), mFormatID: kAudioFormatLinearPCM,
+                mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+                mBytesPerPacket: UInt32(2 * spec.channels), mFramesPerPacket: 1,
+                mBytesPerFrame: UInt32(2 * spec.channels), mChannelsPerFrame: UInt32(spec.channels),
+                mBitsPerChannel: 16, mReserved: 0)
+            var format: CMAudioFormatDescription?
+            let status: OSStatus
+            if let layout {
+                status = layout.withUnsafeBytes { raw in
+                    CMAudioFormatDescriptionCreate(
+                        allocator: nil, asbd: &description, layoutSize: layout.count,
+                        layout: raw.baseAddress!.assumingMemoryBound(to: AudioChannelLayout.self),
+                        magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+                }
+            } else {
+                status = CMAudioFormatDescriptionCreate(
+                    allocator: nil, asbd: &description, layoutSize: 0, layout: nil,
+                    magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+            }
+            guard status == noErr, let format else { throw CocoaError(.fileWriteUnknown) }
+            self.format = format
+        }
+
+        /// 5.1 and 7.1 need their layout spelled out; mono and stereo do not.
+        static func layoutData(channels: Int) -> Data? {
+            let tag: AudioChannelLayoutTag
+            switch channels {
+            case 6: tag = kAudioChannelLayoutTag_MPEG_5_1_D
+            case 8: tag = kAudioChannelLayoutTag_AAC_7_1   // one the AAC and ALAC encoders both take
+            default: return nil
+            }
+            var layout = AudioChannelLayout()
+            layout.mChannelLayoutTag = tag
+            return Data(bytes: &layout, count: MemoryLayout<AudioChannelLayout>.size)
+        }
+
+        func write(seconds: Int, done: @escaping @Sendable () -> Void) {
+            let chunk = 1024
+            let total = seconds * Self.sampleRate
+            var written = 0
+            input.requestMediaDataWhenReady(on: DispatchQueue(label: "DebugTestHooks.audio")) { [self] in
+                while input.isReadyForMoreMediaData {
+                    guard written < total else {
+                        input.markAsFinished()
+                        done()
+                        return
+                    }
+                    let frames = min(chunk, total - written)
+                    if let buffer = samples(from: written, count: frames) { input.append(buffer) }
+                    written += frames
+                }
+            }
+        }
+
+        /// A quiet tone, the same on every channel.
+        private func samples(from start: Int, count: Int) -> CMSampleBuffer? {
+            let channels = spec.channels
+            var pcm = [Int16](repeating: 0, count: count * channels)
+            for frame in 0..<count {
+                let t = Double(start + frame) / Double(Self.sampleRate)
+                let value = Int16(sin(2 * .pi * spec.frequency * t) * 3000)
+                for channel in 0..<channels { pcm[frame * channels + channel] = value }
+            }
+            let length = pcm.count * 2
+            var block: CMBlockBuffer?
+            CMBlockBufferCreateWithMemoryBlock(
+                allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,
+                customBlockSource: nil, offsetToData: 0, dataLength: length,
+                flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+            guard let block else { return nil }
+            pcm.withUnsafeBytes { raw in
+                _ = CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: block,
+                                                  offsetIntoDestination: 0, dataLength: length)
+            }
+            var buffer: CMSampleBuffer?
+            CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+                allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: count,
+                presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: CMTimeScale(Self.sampleRate)),
+                packetDescriptions: nil, sampleBufferOut: &buffer)
+            return buffer
+        }
     }
 
     /// A QuickTime text track of chapter titles, linked to the video as its

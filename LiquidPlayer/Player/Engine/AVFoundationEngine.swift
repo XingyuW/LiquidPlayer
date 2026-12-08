@@ -14,8 +14,13 @@ final class AVFoundationEngine: PlaybackEngine {
     private(set) var pictureInPicture: LayerPictureInPicture?
     private var lifecycleObservers: [NSObjectProtocol] = []
     private var previewGenerator: AVAssetImageGenerator?
+    /// The file's group of alternative audio tracks, if it has one.
+    private var audioGroup: AVMediaSelectionGroup?
 
     init() {
+        // The file's default tracks play unless the player chooses others,
+        // as with libVLC, rather than ones picked from the system language.
+        player.appliesMediaSelectionCriteriaAutomatically = false
         // iOS pauses a player that is drawing into a layer when the app goes
         // to the background. Taking the player off the layer there lets the
         // sound carry on (with the audio background mode), and putting it
@@ -43,6 +48,10 @@ final class AVFoundationEngine: PlaybackEngine {
 
     func load(_ url: URL) async throws -> Double {
         let item = AVPlayerItem(url: url)
+        // Multichannel audio is spatialized on headphones that support it;
+        // the setting decides whether mono and stereo are too.
+        item.allowedAudioSpatializationFormats = PlayerSettings.spatializeStereo(.standard)
+            ? .monoStereoAndMultichannel : .multichannel
         player.replaceCurrentItem(with: item)
 
         timeObserver = player.addPeriodicTimeObserver(
@@ -67,7 +76,90 @@ final class AVFoundationEngine: PlaybackEngine {
             let chapters = await Self.chapters(of: asset, duration: seconds)
             if !chapters.isEmpty { self?.onEvent?(.chaptersChanged(chapters)) }
         }
+        Task { [weak self] in
+            guard let self else { return }
+            let tracks = await readTracks(of: item)
+            if !tracks.isEmpty { onEvent?(.tracksChanged(tracks)) }
+        }
         return seconds
+    }
+
+    // MARK: Tracks
+
+    /// The audio and video tracks of `item`. Alternative audio tracks (in
+    /// one group, as multi-language files have them) are chosen through
+    /// media selection; other tracks by turning them on and off.
+    func readTracks(of item: AVPlayerItem) async -> [MediaTrack] {
+        let asset = item.asset
+        let audio = await Self.describe((try? await asset.loadTracks(withMediaType: .audio)) ?? [], kind: .audio)
+        let video = await Self.describe((try? await asset.loadTracks(withMediaType: .video)) ?? [], kind: .video)
+
+        var result: [MediaTrack] = []
+        if let group = try? await asset.loadMediaSelectionGroup(for: .audible), group.options.count > 1 {
+            audioGroup = group
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+            for (index, option) in group.options.enumerated() {
+                // The options are made from the group's tracks, in order.
+                let track = group.options.count == audio.count ? audio[index] : nil
+                result.append(MediaTrack(
+                    id: "option:\(index)", kind: .audio, name: nil,
+                    language: option.extendedLanguageTag ?? option.locale?.identifier ?? track?.language,
+                    channels: track?.channels, codec: track?.codec, isSelected: option == selected))
+            }
+        } else {
+            result += audio
+        }
+        return result + video
+    }
+
+    /// Tracks as the menu lists them, each chosen by turning it on.
+    private static func describe(_ tracks: [AVAssetTrack], kind: MediaTrack.Kind) async -> [MediaTrack] {
+        var result: [MediaTrack] = []
+        for track in tracks {
+            let (language, code, enabled, formats) = (try? await track.load(
+                .extendedLanguageTag, .languageCode, .isEnabled, .formatDescriptions)) ?? (nil, nil, true, [])
+            let format = formats.first
+            let channels = format.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
+            result.append(MediaTrack(
+                id: "track:\(track.trackID)", kind: kind, name: nil, language: language ?? code,
+                channels: channels.map(Int.init), codec: format.flatMap { codecName(CMFormatDescriptionGetMediaSubType($0)) },
+                isSelected: enabled))
+        }
+        return result
+    }
+
+    /// A short name for an audio or video codec's four-character code.
+    static func codecName(_ code: FourCharCode) -> String? {
+        switch code {
+        case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2: "AAC"
+        case kAudioFormatAppleLossless: "ALAC"
+        case kAudioFormatFLAC: "FLAC"
+        case kAudioFormatAC3: "Dolby Digital"
+        case kAudioFormatEnhancedAC3: "Dolby Digital Plus"
+        case kAudioFormatOpus: "Opus"
+        case kAudioFormatMPEGLayer3: "MP3"
+        case kAudioFormatLinearPCM: "PCM"
+        case kCMVideoCodecType_H264: "H.264"
+        case kCMVideoCodecType_HEVC: "HEVC"
+        case kCMVideoCodecType_DolbyVisionHEVC: "Dolby Vision"
+        case kCMVideoCodecType_AV1: "AV1"
+        case kCMVideoCodecType_VP9: "VP9"
+        case kCMVideoCodecType_AppleProRes422, kCMVideoCodecType_AppleProRes4444: "ProRes"
+        default: nil
+        }
+    }
+
+    func selectTrack(_ track: MediaTrack) {
+        guard let item = player.currentItem else { return }
+        if track.id.hasPrefix("option:"), let group = audioGroup,
+           let index = Int(track.id.dropFirst("option:".count)), group.options.indices.contains(index) {
+            item.select(group.options[index], in: group)
+            return
+        }
+        let mediaType: AVMediaType = track.kind == .audio ? .audio : .video
+        for playerTrack in item.tracks where playerTrack.assetTrack?.mediaType == mediaType {
+            playerTrack.isEnabled = "track:\(playerTrack.assetTrack?.trackID ?? 0)" == track.id
+        }
     }
 
     /// The chapters in an MP4 or QuickTime file, titled in the user's

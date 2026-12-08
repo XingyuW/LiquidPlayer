@@ -14,6 +14,9 @@ struct LiquidPlayerApp: App {
 
         // Play sound even when the silent switch is on, as a video app should.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // 5.1 and 7.1 tracks reach outputs with that many channels (HDMI,
+        // AirPlay receivers) instead of being mixed down to stereo first.
+        try? AVAudioSession.sharedInstance().setSupportsMultichannelContent(true)
     }
 
     var body: some Scene {
