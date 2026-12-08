@@ -16,6 +16,16 @@ struct StreamTests {
         #expect(NetworkStream.url(from: "javascript://x") == nil)
     }
 
+    @Test func routingSendsWebVideoToAVFoundationAndOtherSchemesToVLC() {
+        func native(_ text: String) -> Bool { PlaybackRouting.prefersNativeEngine(for: URL(string: text)!) }
+        #expect(native("https://example.com/live.m3u8"))
+        #expect(native("http://example.com/a.mp4"))
+        #expect(native("https://example.com/stream"), "no file name: AVFoundation first, VLC as the fallback")
+        #expect(!native("https://example.com/a.mkv"))
+        #expect(!native("rtsp://example.com/a.mp4"))
+        #expect(!native("smb://nas/a.mov"))
+    }
+
     @Test func multivariantPlaylistsAreRead() {
         let text = """
         #EXTM3U

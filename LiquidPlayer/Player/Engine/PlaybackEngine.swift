@@ -74,6 +74,19 @@ protocol PlaybackEngine: AnyObject {
     /// the subtitles the engine draws itself are in it when the engine
     /// can include them.
     func currentFrame(withSubtitles: Bool) async -> CGImage?
+
+    // MARK: Streams
+
+    /// Whether `limitQuality` has any effect (adaptive streams in AVPlayer).
+    var canLimitQuality: Bool { get }
+
+    /// Plays a stream's variants up to `quality` only; nil lets the engine
+    /// choose from all of them.
+    func limitQuality(_ quality: StreamQuality?)
+
+    /// The size of the picture being decoded: for a stream, the variant
+    /// playing now. Nil until known.
+    var playingVideoSize: CGSize? { get }
 }
 
 extension PlaybackEngine {
@@ -86,6 +99,9 @@ extension PlaybackEngine {
     func setSubtitleScale(_ scale: Double) {}
     func addSubtitleFile(_ url: URL) -> Bool { false }
     func currentFrame(withSubtitles: Bool) async -> CGImage? { nil }
+    var canLimitQuality: Bool { false }
+    func limitQuality(_ quality: StreamQuality?) {}
+    var playingVideoSize: CGSize? { nil }
 }
 
 /// How an engine draws the picture into its video view.
@@ -115,6 +131,9 @@ enum PlaybackEvent: Equatable {
     /// The media's audio, video and subtitle tracks, once the engine has
     /// read them, with the ones playing selected.
     case tracksChanged([MediaTrack])
+    /// The video went to, or came back from, an AirPlay receiver or an
+    /// external display.
+    case externalPlaybackChanged(Bool)
 }
 
 enum PlaybackError: Error, Equatable {

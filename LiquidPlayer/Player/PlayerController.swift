@@ -35,6 +35,18 @@ final class PlayerController {
     private(set) var tracks: [MediaTrack] = []
     /// Subtitle tracks, the ones showing, and their timing.
     let subtitles = SubtitleController()
+
+    /// The heights an adaptive (HLS) stream offers, highest first; empty for
+    /// files, single-quality streams and engines that can't limit quality.
+    private(set) var qualities: [StreamQuality] = []
+    /// The highest quality allowed; nil for Auto.
+    private(set) var quality: StreamQuality?
+    /// Whether the video is showing on an AirPlay receiver or another display.
+    private(set) var isPlayingExternally = false
+    /// A network address rather than a file.
+    var isStream: Bool { !url.isFileURL }
+    /// The picture height being decoded (a stream's current variant).
+    var playingHeight: Int? { engine.playingVideoSize.map { Int($0.height.rounded()) } }
     var audioTracks: [MediaTrack] { tracks.filter { $0.kind == .audio } }
     var videoTracks: [MediaTrack] { tracks.filter { $0.kind == .video } }
     /// Languages to choose the audio track by when the tracks arrive, best
@@ -90,6 +102,10 @@ final class PlayerController {
             do {
                 duration = try await load()
                 subtitles.loadSidecars(for: url)
+                if isStream, NetworkStream.isHLS(url), engine.canLimitQuality {
+                    let found = StreamQuality.choices(from: await HLSPlaylist.load(url))
+                    if engine.canLimitQuality { qualities = found }
+                }
                 if startAt > 5, startAt < duration - 5 {
                     currentTime = startAt
                     await engine.seekPrecisely(to: startAt)
@@ -171,6 +187,12 @@ final class PlayerController {
     /// Jumps to `time`, clamped to the video (for example from the Lock Screen).
     func seek(to time: Double) {
         skip(by: time - currentTime)
+    }
+
+    /// Limits a stream to `choice` and below (nil: Auto).
+    func setQuality(_ choice: StreamQuality?) {
+        quality = choice
+        engine.limitQuality(choice)
     }
 
     func setRate(_ newRate: Float) {
@@ -263,6 +285,8 @@ final class PlayerController {
         case let .chaptersChanged(list):
             chapters = list
             skippableSegments = SkippableSegment.find(in: list)
+        case let .externalPlaybackChanged(active):
+            isPlayingExternally = active
         case let .tracksChanged(list):
             tracks = list.filter { $0.kind != .subtitle }
             subtitles.engineTracksChanged(list.filter { $0.kind == .subtitle })

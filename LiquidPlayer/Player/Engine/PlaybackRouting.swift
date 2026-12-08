@@ -12,7 +12,13 @@ enum PlaybackRouting {
     static let nativeExtensions: Set<String> = ["mp4", "m4v", "mov", "3gp", "3g2"]
 
     static func prefersNativeEngine(for url: URL) -> Bool {
-        nativeExtensions.contains(url.pathExtension.lowercased())
+        let ext = url.pathExtension.lowercased()
+        if url.isFileURL { return nativeExtensions.contains(ext) }
+        // Over http(s), AVFoundation plays HLS and progressive MP4 and MOV;
+        // an address without a file name may be either. Other schemes
+        // (RTSP, RTMP, UDP, SMB...) are libVLC's.
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+        return ext.isEmpty || nativeExtensions.contains(ext) || NetworkStream.isHLS(url)
     }
 
     @MainActor

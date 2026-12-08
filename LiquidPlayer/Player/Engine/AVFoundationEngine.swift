@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import UIKit
 
 /// Plays media with AVPlayer. This is the code that used to live directly
@@ -18,11 +19,24 @@ final class AVFoundationEngine: PlaybackEngine {
     private var audioGroup: AVMediaSelectionGroup?
     /// Turns off the item's subtitle tracks once it lists them.
     private var subtitleTrackObservation: NSKeyValueObservation?
+    /// A stream's subtitle choices (HLS renditions), which AVPlayer draws.
+    private var legibleGroup: AVMediaSelectionGroup?
+    /// Frames of a stream for screenshots: the image generator reads files only.
+    private var videoOutput: AVPlayerItemVideoOutput?
+    private var externalPlaybackObservation: NSKeyValueObservation?
 
     init() {
         // The file's default tracks play unless the player chooses others,
         // as with libVLC, rather than ones picked from the system language.
         player.appliesMediaSelectionCriteriaAutomatically = false
+        // With an AirPlay receiver or a display connected by cable, the video
+        // plays there full screen while the iPad keeps the controls.
+        player.allowsExternalPlayback = true
+        player.usesExternalPlaybackWhileExternalScreenIsActive = true
+        externalPlaybackObservation = player.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] player, _ in
+            let active = player.isExternalPlaybackActive
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.onEvent?(.externalPlaybackChanged(active)) } }
+        }
         // iOS pauses a player that is drawing into a layer when the app goes
         // to the background. Taking the player off the layer there lets the
         // sound carry on (with the audio background mode), and putting it
@@ -54,6 +68,13 @@ final class AVFoundationEngine: PlaybackEngine {
         // the setting decides whether mono and stereo are too.
         item.allowedAudioSpatializationFormats = PlayerSettings.spatializeStereo(.standard)
             ? .monoStereoAndMultichannel : .multichannel
+        if !url.isFileURL {
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            ])
+            item.add(output)
+            videoOutput = output
+        }
         player.replaceCurrentItem(with: item)
         // The player draws subtitles itself. Subtitle tracks outside a media
         // selection group (as many tools write them) are drawn by AVPlayer
@@ -123,10 +144,23 @@ final class AVFoundationEngine: PlaybackEngine {
         } else {
             result += audio
         }
+        var streamSubtitles: [MediaTrack] = []
         if let legible = try? await asset.loadMediaSelectionGroup(for: .legible) {
             item.select(nil, in: legible)
+            // A stream's subtitles can't be read ahead, so AVPlayer draws
+            // the one chosen; a file's are read and drawn by the player.
+            if !((asset as? AVURLAsset)?.url.isFileURL ?? true) {
+                legibleGroup = legible
+                streamSubtitles = legible.options.enumerated().compactMap { index, option in
+                    guard !option.hasMediaCharacteristic(.containsOnlyForcedSubtitles) else { return nil }
+                    return MediaTrack(id: "legible:\(index)", kind: .subtitle, name: option.displayName,
+                                      language: option.extendedLanguageTag ?? option.locale?.identifier,
+                                      channels: nil, codec: option.mediaType == .closedCaption ? "CEA-608" : "WebVTT",
+                                      isSelected: false)
+                }
+            }
         }
-        return result + video + (await Self.subtitleTracks(of: asset))
+        return result + video + (await Self.subtitleTracks(of: asset)) + streamSubtitles
     }
 
     /// The text subtitle tracks the player can read and draw.
@@ -143,6 +177,18 @@ final class AVFoundationEngine: PlaybackEngine {
             }
         }
         return result
+    }
+
+    /// Draws the first of `tracks` that is a stream subtitle choice; AVPlayer
+    /// shows one at a time.
+    func showSubtitles(_ tracks: [MediaTrack]) {
+        guard let item = player.currentItem, let group = legibleGroup else { return }
+        let option = tracks.lazy.compactMap { track -> AVMediaSelectionOption? in
+            guard track.id.hasPrefix("legible:"), let index = Int(track.id.dropFirst("legible:".count)),
+                  group.options.indices.contains(index) else { return nil }
+            return group.options[index]
+        }.first
+        item.select(option, in: group)
     }
 
     func subtitleCues(for track: MediaTrack) async -> [SubtitleCue]? {
@@ -249,6 +295,22 @@ final class AVFoundationEngine: PlaybackEngine {
         if applyNow { player.rate = rate }
     }
 
+    // MARK: Streams
+
+    var canLimitQuality: Bool { true }
+
+    func limitQuality(_ quality: StreamQuality?) {
+        guard let item = player.currentItem else { return }
+        item.preferredMaximumResolution = quality?.maximumResolution ?? .zero
+        // A little over the variant's declared peak, which AVPlayer compares with.
+        item.preferredPeakBitRate = quality.map { Double($0.bitRate) * 1.02 } ?? 0
+    }
+
+    var playingVideoSize: CGSize? {
+        guard let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0 else { return nil }
+        return size
+    }
+
     func stop() {
         pictureInPicture?.stop()
         pictureInPicture = nil
@@ -262,6 +324,9 @@ final class AVFoundationEngine: PlaybackEngine {
         previewGenerator?.cancelAllCGImageGeneration()
         previewGenerator = nil
         subtitleTrackObservation = nil
+        externalPlaybackObservation = nil
+        videoOutput = nil
+        legibleGroup = nil
         player.replaceCurrentItem(with: nil)
     }
 
@@ -310,6 +375,12 @@ final class AVFoundationEngine: PlaybackEngine {
     /// generator. AVPlayer draws no subtitles (the player does), so there are
     /// none in it either way.
     func currentFrame(withSubtitles: Bool) async -> CGImage? {
+        if let videoOutput {
+            guard let buffer = videoOutput.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil)
+            else { return nil }
+            let image = CIImage(cvPixelBuffer: buffer)
+            return CIContext().createCGImage(image, from: image.extent)
+        }
         guard let asset = player.currentItem?.asset else { return nil }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true

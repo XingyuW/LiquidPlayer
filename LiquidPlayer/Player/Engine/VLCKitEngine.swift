@@ -53,7 +53,10 @@ final class VLCKitEngine: PlaybackEngine {
         // The player lists subtitle files beside the video itself and draws
         // the text ones; libVLC would otherwise load and draw them too.
         media.addOption(":no-sub-autodetect-file")
-        let status = await VLCParseRequest.parse(media, timeout: parseTimeout)
+        // A network stream is not read ahead (the parser reads local files
+        // only); playback finds its tracks, and stopping without any is a
+        // failure, as for a time-out below.
+        let status = url.isFileURL ? await VLCParseRequest.parse(media, timeout: parseTimeout) : .timeout
 
         let playable = media.tracksInformation.contains { $0.type == .video || $0.type == .audio }
         switch status {
@@ -308,7 +311,7 @@ final class VLCKitEngine: PlaybackEngine {
     /// (tracks it is given later come after them), so the track at `index`
     /// is the file's subtitle track at `index`, if their languages agree.
     nonisolated static func matroskaCues(in url: URL, subtitleIndex index: Int, language: String?) -> [SubtitleCue]? {
-        guard MatroskaSubtitleReader.isMatroska(url),
+        guard url.isFileURL, MatroskaSubtitleReader.isMatroska(url),
               let tracks = try? MatroskaSubtitleReader.tracks(in: url), index < tracks.count else { return nil }
         let track = tracks[index]
         if let language, let other = track.language,

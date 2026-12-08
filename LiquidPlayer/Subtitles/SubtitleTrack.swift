@@ -92,6 +92,7 @@ enum SubtitleFiles {
     /// VobSub pair is left out: its .idx stands for both.
     static func sidecars(of video: URL) -> [URL] {
         let folder = video.deletingLastPathComponent()
+        guard video.isFileURL else { return [] }
         let base = video.deletingPathExtension().lastPathComponent.lowercased()
         let names = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
                                                                    options: [.skipsHiddenFiles])) ?? []
