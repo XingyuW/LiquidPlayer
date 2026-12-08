@@ -204,6 +204,10 @@ The Matroska reader goes through the whole file once when a track is chosen (it 
 
 The camera button takes a **Screenshot**, or a **Screenshot with Subtitles** drawn on it in the current style, of the frame on screen at the video's own size (`Player/Screenshot.swift`), and adds it to Photos. The first one asks for permission to add to Photos. AVFoundation reads the exact frame at the current time with an image generator; libVLC takes a snapshot of its output. A toast says when it is saved, or why it was not.
 
+## App icon
+
+`Assets.xcassets/AppIcon.appiconset/AppIcon.png` is a single 1024 × 1024 opaque PNG (iPadOS rounds the corners and makes the smaller sizes). It was cut from a 1536 × 1024 mock-up of the icon: the square inside the rounded tile (760 px, so neither the tile's rim nor the background around it shows), with its soft background extended 40 px on each side so the X keeps the proportion it has in the mock-up, then scaled up to 1024. The mock-up was small, so the icon is slightly soft at full size; a larger original would make a sharper one. There are no separate dark or tinted versions: iPadOS makes those from this one.
+
 ## Structure
 
 | File | Role |
