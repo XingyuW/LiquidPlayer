@@ -472,10 +472,14 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(NSPredicate(format: "value BEGINSWITH 'Repeat One'").evaluate(with: playbackOrderMenu))
         revealControls()
         if pauseButton.exists { tap(pauseButton) { self.playButton.exists } }
-        // Beta is 40 s: from 30 s it ends within about 10 s and starts again.
-        for expected in [10, 20, 30] {
+        // Beta started playing when it opened, so the pause lands wherever it
+        // had got to. Skip to its last 10 s (Beta is 40 s): from there it
+        // ends within about 10 s and starts again.
+        var position = elapsedSeconds() ?? 0
+        while position < 30 {
             app.buttons["Forward 10 Seconds"].tap()
-            waitForElapsed(expected)
+            waitForElapsed(position + 10)
+            position += 10
         }
         tap(playButton) { self.pauseButton.exists }
         let deadline = Date().addingTimeInterval(20)
