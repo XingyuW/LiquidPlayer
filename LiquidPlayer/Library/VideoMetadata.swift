@@ -50,8 +50,8 @@ enum VideoMetadataLoader {
     }
 
     /// At most two files are thumbnailed by libVLC at a time; each one opens
-    /// the file and runs a decoder.
-    private static let vlcLimiter = AsyncLimiter(limit: 2)
+    /// the file and runs a decoder. Cards and a video's page share it.
+    static let vlcLimiter = AsyncLimiter(limit: 2)
 
     @MainActor
     static func vlc(_ url: URL, parseTimeout: Duration = .seconds(3), thumbnailTimeout: Duration = .seconds(10)) async -> VideoMetadata {

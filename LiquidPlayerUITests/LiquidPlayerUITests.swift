@@ -52,11 +52,38 @@ final class LiquidPlayerUITests: XCTestCase {
     private var pauseButton: XCUIElement { app.buttons["Pause"] }
     private var speedMenu: XCUIElement { app.buttons["Playback Speed"] }
 
+    /// The Play button on a video's page (the player's own is "Play").
+    private var pagePlayButton: XCUIElement { app.buttons["Play Video"] }
+
+    /// Opens the video's page from its card, then plays it.
     private func openPlayer(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         let target = card(title)
         XCTAssertTrue(target.waitForExistence(timeout: 15), "card \(title) missing", file: file, line: line)
-        target.tap()
+        openPlayer(from: target, file: file, line: line)
+    }
+
+    private func openPlayer(from card: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        card.tap()
+        XCTAssertTrue(pagePlayButton.waitForExistence(timeout: 10), "the video's page did not open", file: file, line: line)
+        pagePlayButton.tap()
         XCTAssertTrue(closeButton.waitForExistence(timeout: 10), "player did not open", file: file, line: line)
+    }
+
+    /// Closes the player, which returns to the video's page.
+    private func closePlayer(file: StaticString = #filePath, line: UInt = #line) {
+        closeButton.tap()
+        XCTAssertTrue(pagePlayButton.waitForExistence(timeout: 10), "Close did not return to the video's page", file: file, line: line)
+    }
+
+    /// Closes the player and goes back from the video's page to the library.
+    private func closePlayerToLibrary(file: StaticString = #filePath, line: UInt = #line) {
+        closePlayer(file: file, line: line)
+        backToLibrary(file: file, line: line)
+    }
+
+    private func backToLibrary(file: StaticString = #filePath, line: UInt = #line) {
+        app.navigationBars.buttons["Videos"].tap()
+        XCTAssertTrue(app.navigationBars["Videos"].waitForExistence(timeout: 5), "not back in the library", file: file, line: line)
     }
 
     /// Whether the controls are up. Their menu buttons are enabled only
@@ -222,10 +249,11 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed,
                        "speed is \(speedMenu.value ?? "nil"), expected 1.5×")
 
-        // Close returns to the library.
-        closeButton.tap()
-        XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 10))
+        // Close returns to the video's page, and Back to the library.
+        closePlayer()
         XCTAssertFalse(closeButton.waitForExistence(timeout: 2))
+        backToLibrary()
+        XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 10))
     }
 
     // MARK: Picture size and zoom
@@ -299,7 +327,8 @@ final class LiquidPlayerUITests: XCTestCase {
         app.buttons["Forward 10 Seconds"].tap()
         waitForElapsed(30)
         let saved = 30
-        closeButton.tap()
+        closePlayer()
+        backToLibrary()
 
         let resumeText = "Resume at 0:30"
         let resumed = cards.matching(NSPredicate(format: "label CONTAINS 'Sample Alpha' AND label CONTAINS %@", resumeText)).firstMatch
@@ -308,8 +337,7 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertFalse(card("Sample Beta").label.contains("Resume at"))
 
         // Reopen: the player must open at the saved time, within 1 s.
-        resumed.tap()
-        XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
+        openPlayer(from: resumed)
         var reopened: Int?
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
@@ -326,6 +354,64 @@ final class LiquidPlayerUITests: XCTestCase {
         let after = try! XCTUnwrap(elapsedSeconds())
         XCTAssertGreaterThan(after, saved)
         XCTAssertLessThan(after, saved + 10)
+    }
+
+    // MARK: Video page
+
+    /// The value of a line on the video's page ("Length", "Format", "Video").
+    private func pageFact(_ title: String) -> XCUIElement {
+        app.descendants(matching: .any)["Detail \(title)"].firstMatch
+    }
+
+    private func waitForValue(_ element: XCUIElement, _ predicate: String, timeout: TimeInterval = 10,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: predicate), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: timeout), .completed,
+                       "\(element) value is \(String(describing: element.value)), expected \(predicate)", file: file, line: line)
+    }
+
+    private var pagePlayedValue: String { pagePlayButton.value as? String ?? "" }
+
+    /// Sample Alpha is a 60 s H.264 MP4.
+    func testVideoPageShowsDetailsAndPlays() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        let alpha = card("Sample Alpha")
+        XCTAssertTrue(alpha.waitForExistence(timeout: 15))
+        alpha.tap()
+
+        // The page, not the player.
+        XCTAssertTrue(pagePlayButton.waitForExistence(timeout: 10), "no Play button on the page")
+        XCTAssertFalse(closeButton.exists, "the card started playing")
+        XCTAssertEqual(app.staticTexts["Video File Name"].label, "Sample Alpha.mp4")
+        XCTAssertTrue(app.images["First frame"].waitForExistence(timeout: 10), "no first frame")
+        waitForValue(pageFact("Length"), "value == '1:00'")
+        XCTAssertEqual(pageFact("Format").value as? String, "MPEG-4 (MP4)")
+        waitForValue(pageFact("Video"), "value BEGINSWITH 'H.264, '")
+        XCTAssertEqual(pagePlayedValue, "", "a video never played shows no percentage")
+
+        // Play opens the player from the beginning.
+        pagePlayButton.tap()
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        waitForElapsed(0)
+        for expected in [10, 20, 30] {
+            app.buttons["Forward 10 Seconds"].tap()
+            waitForElapsed(expected)
+        }
+
+        // Back on the page: 30 of 60 s played.
+        closePlayer()
+        waitForValue(pagePlayButton, "value == '50% played'")
+        XCTAssertTrue(pagePlayButton.label.hasPrefix("Play"))
+
+        // Without Resume Where I Left Off the button shows no percentage.
+        backToLibrary()
+        inSettings { settingsRow(app.buttons["Always Start from the Beginning"]).tap() }
+        alpha.tap()
+        XCTAssertTrue(pagePlayButton.waitForExistence(timeout: 10))
+        waitForValue(pageFact("Length"), "value == '1:00'")
+        XCTAssertEqual(pagePlayedValue, "", "percentage shown without Resume Where I Left Off")
     }
 
     // MARK: Settings
@@ -395,7 +481,7 @@ final class LiquidPlayerUITests: XCTestCase {
             app.buttons["Forward 10 Seconds"].tap()
             waitForElapsed(expected)
         }
-        closeButton.tap()
+        closePlayerToLibrary()
         let resumed = cards.matching(NSPredicate(format: "label CONTAINS 'Sample Alpha' AND label CONTAINS 'Resume at 0:30'")).firstMatch
         XCTAssertTrue(resumed.waitForExistence(timeout: 10))
 
@@ -403,13 +489,15 @@ final class LiquidPlayerUITests: XCTestCase {
         inSettings { settingsRow(app.buttons["Ask Each Time"]).tap() }
         waitForNoSavedPosition("Sample Alpha")
         card("Sample Alpha").tap()
+        XCTAssertTrue(pagePlayButton.waitForExistence(timeout: 10))
+        pagePlayButton.tap()
         let resume = app.buttons["Resume from 0:30"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5), "no resume choice")
         XCTAssertTrue(app.buttons["Start from the Beginning"].exists)
         resume.tap()
         XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
         waitForElapsed(30, timeout: 10)
-        closeButton.tap()
+        closePlayerToLibrary()
 
         // Always Start from the Beginning: no saved position on the card either.
         inSettings { settingsRow(app.buttons["Always Start from the Beginning"]).tap() }
@@ -421,8 +509,7 @@ final class LiquidPlayerUITests: XCTestCase {
         // Starting from the beginning: no question, and the player opens at 0:00.
         inSettings { settingsRow(app.buttons["Always Start from the Beginning"]).tap() }
         waitForNoSavedPosition("Sample Alpha")
-        card("Sample Alpha").tap()
-        XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
+        openPlayer(from: card("Sample Alpha"))
         XCTAssertFalse(app.buttons["Resume from 0:30"].exists)
         XCTAssertTrue(playButton.waitForExistence(timeout: 10))
         sleep(1)
@@ -881,7 +968,7 @@ final class LiquidPlayerUITests: XCTestCase {
         videoPoint(x: 0.15).doubleTap()
         waitForElapsed(afterSwipe)
 
-        closeButton.tap()
+        closePlayerToLibrary()
         inSettings {
             for name in ["Swipe Sideways to Seek", "Double-Tap the Sides to Skip"] {
                 let toggle = settingsRow(app.switches[name])
@@ -917,7 +1004,7 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(message.isHittable, "error message is covered")
         XCTAssertTrue(closeButton.isHittable)
 
-        closeButton.tap()
+        closePlayerToLibrary()
         XCTAssertTrue(card("Sample Alpha").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
     }
@@ -931,7 +1018,7 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
 
-        closeButton.tap()
+        closePlayerToLibrary()
         XCTAssertTrue(card("Broken Clip").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
     }

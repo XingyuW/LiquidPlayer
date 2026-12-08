@@ -7,6 +7,8 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var query = ""
+    /// The video pages pushed over the grid.
+    @State private var path: [VideoItem] = []
     @State private var playing: PlayRequest?
     /// A started video waiting for "Resume" or "Start from the Beginning".
     @State private var resumeChoice: ResumeChoice?
@@ -29,12 +31,12 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 32) {
                     ForEach(filtered) { video in
                         Button {
-                            open(video)
+                            path.append(video)
                         } label: {
                             VideoCard(video: video,
                                       resumeTime: resumeBehavior.showsSavedPosition ? library.resumeTime(for: video) : 0)
@@ -69,6 +71,12 @@ struct LibraryView: View {
                 }
             }
             .refreshable { library.reload() }
+            .navigationDestination(for: VideoItem.self) { video in
+                VideoDetailView(video: video, zoom: zoom) {
+                    open(video, from: VideoDetailView.posterSourceID(for: video))
+                }
+                .navigationTransition(.zoom(sourceID: video.id, in: zoom))
+            }
         }
         .fileImporter(
             isPresented: $showFileImporter,
@@ -99,7 +107,7 @@ struct LibraryView: View {
         .fullScreenCover(item: $playing) { request in
             PlayerView(video: request.video, startTime: request.startTime, playlist: request.playlist)
                 .environment(library)
-                .navigationTransition(.zoom(sourceID: request.video.id, in: zoom))
+                .navigationTransition(.zoom(sourceID: request.source, in: zoom))
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .alert("Open Network Stream", isPresented: $showStreamPrompt) {
@@ -131,8 +139,8 @@ struct LibraryView: View {
             titleVisibility: .visible,
             presenting: resumeChoice
         ) { choice in
-            Button("Resume from \(formatTime(choice.time))") { play(choice.video, from: choice.time) }
-            Button("Start from the Beginning") { play(choice.video, from: 0) }
+            Button("Resume from \(formatTime(choice.time))") { play(choice.video, from: choice.time, source: choice.source) }
+            Button("Start from the Beginning") { play(choice.video, from: 0, source: choice.source) }
         } message: { choice in
             Text("You stopped at \(formatTime(choice.time)).")
         }
@@ -167,18 +175,21 @@ struct LibraryView: View {
     private struct ResumeChoice {
         let video: VideoItem
         let time: Double
+        let source: AnyHashable
     }
 
-    /// Plays `video` from where the Resume setting says, or asks first.
-    private func open(_ video: VideoItem) {
+    /// Plays `video` from where the Resume setting says, or asks first. The
+    /// player zooms from `source`: the video's card unless given its page.
+    private func open(_ video: VideoItem, from source: AnyHashable? = nil) {
+        let source = source ?? AnyHashable(video.id)
         switch StartDecision(behavior: resumeBehavior, savedTime: library.resumeTime(for: video)) {
-        case .start(let time): play(video, from: time)
-        case .ask(let time): resumeChoice = ResumeChoice(video: video, time: time)
+        case .start(let time): play(video, from: time, source: source)
+        case .ask(let time): resumeChoice = ResumeChoice(video: video, time: time, source: source)
         }
     }
 
-    private func play(_ video: VideoItem, from time: Double) {
-        playing = PlayRequest(video: video, startTime: time, playlist: filtered)
+    private func play(_ video: VideoItem, from time: Double, source: AnyHashable) {
+        playing = PlayRequest(video: video, startTime: time, playlist: filtered, source: source)
     }
 
     private func playStream(_ address: String) {
@@ -187,7 +198,7 @@ struct LibraryView: View {
             return
         }
         let stream = VideoItem.stream(url)
-        playing = PlayRequest(video: stream, startTime: 0, playlist: [stream])
+        playing = PlayRequest(video: stream, startTime: 0, playlist: [stream], source: AnyHashable(stream.id))
     }
 
     // MARK: Pieces
@@ -253,5 +264,7 @@ private struct PlayRequest: Identifiable {
     let startTime: Double
     /// The cards shown when the video was opened, for Previous and Next.
     let playlist: [VideoItem]
+    /// What the player zooms from and back to: a card or a video's page.
+    let source: AnyHashable
     var id: URL { video.id }
 }
