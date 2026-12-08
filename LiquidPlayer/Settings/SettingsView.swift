@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(PlayerSettings.skipBackwardKey) private var skipBackward = PlayerSettings.defaultSkip
     @AppStorage(PlayerSettings.skipForwardKey) private var skipForward = PlayerSettings.defaultSkip
     @AppStorage(PlayerSettings.resumeBehaviorKey) private var resumeBehavior = ResumeBehavior.resume
+    @AppStorage(PlayerSettings.playNextKey) private var playNext = false
 
     var body: some View {
         NavigationStack {
@@ -18,6 +19,14 @@ struct SettingsView: View {
                     Text("Skipping")
                 } footer: {
                     Text("Used by the player’s skip buttons, the arrow keys and the Lock Screen.")
+                }
+
+                Section {
+                    Toggle("Play Next Video Automatically", isOn: $playNext)
+                } header: {
+                    Text("Playlist")
+                } footer: {
+                    Text("The player goes through the library in the order shown, or the search results if you searched. Repeat and Shuffle are in the player’s Playback Order menu.")
                 }
 
                 Section {

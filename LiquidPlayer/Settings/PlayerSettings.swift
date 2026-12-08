@@ -39,7 +39,12 @@ enum PlayerSettings {
     static let skipBackwardKey = "skipBackwardSeconds"
     static let skipForwardKey = "skipForwardSeconds"
     static let resumeBehaviorKey = "resumeBehavior"
-    static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey]
+    /// Whether the next video starts when one ends.
+    static let playNextKey = "playNextAutomatically"
+    /// A `PlaybackQueue.Repeat` raw value.
+    static let repeatKey = "repeatMode"
+    static let shuffleKey = "shuffle"
+    static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey, playNextKey, repeatKey, shuffleKey]
 
     static let defaultSkip = 10
     /// The skip lengths offered, each with a matching SF Symbol.
