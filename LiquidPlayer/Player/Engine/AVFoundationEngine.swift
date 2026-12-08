@@ -61,7 +61,29 @@ final class AVFoundationEngine: PlaybackEngine {
 
         let (length, playable) = try await item.asset.load(.duration, .isPlayable)
         guard playable else { throw PlaybackError.unsupportedFormat }
-        return length.seconds.isFinite ? length.seconds : 0
+        let seconds = length.seconds.isFinite ? length.seconds : 0
+        Task { [weak self, asset = item.asset] in
+            let chapters = await Self.chapters(of: asset, duration: seconds)
+            if !chapters.isEmpty { self?.onEvent?(.chaptersChanged(chapters)) }
+        }
+        return seconds
+    }
+
+    /// The chapters in an MP4 or QuickTime file, titled in the user's
+    /// language when the file has more than one.
+    static func chapters(of asset: AVAsset, duration: Double) async -> [Chapter] {
+        let locales = (try? await asset.load(.availableChapterLocales)) ?? []
+        let languages = Locale.preferredLanguages + locales.map(\.identifier)
+        guard let groups = try? await asset.loadChapterMetadataGroups(bestMatchingPreferredLanguages: languages) else {
+            return []
+        }
+        var raw: [(title: String?, start: Double)] = []
+        for group in groups {
+            let item = AVMetadataItem.metadataItems(from: group.items, filteredByIdentifier: .commonIdentifierTitle).first
+            let title = try? await item?.load(.stringValue)
+            raw.append((title: title ?? nil, start: group.timeRange.start.seconds))
+        }
+        return Chapter.normalized(raw, duration: duration)
     }
 
     func play() {

@@ -26,6 +26,9 @@ final class VLCKitEngine: PlaybackEngine {
     /// True once libVLC has found an audio or video track, so a stop means
     /// the end of the media rather than a file it could not decode.
     private var hasMediaTracks = false
+    /// libVLC lists chapters only once the media is open; it is asked on
+    /// each poll until it has, for the first few seconds.
+    private var chapterPollsLeft = 20
 
     /// How long to wait for VLC to read the file's tracks and length before
     /// letting playback decide.
@@ -168,6 +171,20 @@ final class VLCKitEngine: PlaybackEngine {
         self.timer = timer
     }
 
+    private func readChapters() {
+        chapterPollsLeft -= 1
+        // VLCKit 4.0.0-a27 lists no chapters for title -1, which its header
+        // says means the current title, so the index is passed explicitly.
+        let descriptions = player.chapterDescriptions(ofTitle: max(player.currentTitleIndex, 0))
+        guard !descriptions.isEmpty else { return }
+        chapterPollsLeft = 0
+        let raw = descriptions.map { description -> (title: String?, start: Double) in
+            let ms = description.timeOffset.value?.doubleValue ?? -1
+            return (title: description.name, start: ms >= 0 ? ms / 1000 : -1)
+        }
+        onEvent?(.chaptersChanged(Chapter.normalized(raw, duration: duration)))
+    }
+
     private func poll() {
         let state = player.state
         defer { lastState = state }
@@ -182,6 +199,7 @@ final class VLCKitEngine: PlaybackEngine {
                 duration = ms / 1000
                 onEvent?(.durationChanged(duration))
             }
+            if chapterPollsLeft > 0 { readChapters() }
             if let ms = player.time.value?.doubleValue {
                 onEvent?(.tick(time: ms / 1000, isPlaying: state == .playing))
             }
