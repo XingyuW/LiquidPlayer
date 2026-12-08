@@ -36,7 +36,8 @@ struct LibraryView: View {
                         Button {
                             open(video)
                         } label: {
-                            VideoCard(video: video, resumeTime: library.resumeTime(for: video))
+                            VideoCard(video: video,
+                                      resumeTime: resumeBehavior.showsSavedPosition ? library.resumeTime(for: video) : 0)
                         }
                         .buttonStyle(.plain)
                         .matchedTransitionSource(id: video.id, in: zoom)

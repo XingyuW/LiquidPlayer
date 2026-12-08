@@ -13,6 +13,12 @@ enum ResumeBehavior: String, CaseIterable, Identifiable {
         case .ask: "Ask Each Time"
         }
     }
+
+    /// Whether the library shows how far a video was watched (the bar on
+    /// its card, "Resume at", and the percentage on its Play button): only
+    /// when that is where it will start again. The saved position is kept
+    /// either way, so it shows again when the setting is changed back.
+    var showsSavedPosition: Bool { self == .resume }
 }
 
 /// Where a video should start, given the saved position and the setting.

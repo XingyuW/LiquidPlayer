@@ -378,6 +378,13 @@ final class LiquidPlayerUITests: XCTestCase {
         waitForElapsed(25)
     }
 
+    /// Waits until the card for `title` no longer shows "Resume at" (and
+    /// so no progress bar: both come from the position the card is given).
+    private func waitForNoSavedPosition(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let plain = cards.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS 'Resume at'", title)).firstMatch
+        XCTAssertTrue(plain.waitForExistence(timeout: 10), "card \(title) still shows its saved position", file: file, line: line)
+    }
+
     func testResumeSettingAsksOrStartsOver() {
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
@@ -392,9 +399,10 @@ final class LiquidPlayerUITests: XCTestCase {
         let resumed = cards.matching(NSPredicate(format: "label CONTAINS 'Sample Alpha' AND label CONTAINS 'Resume at 0:30'")).firstMatch
         XCTAssertTrue(resumed.waitForExistence(timeout: 10))
 
-        // Ask Each Time: the card offers both choices.
+        // Ask Each Time: the card shows no saved position, and opening it offers both choices.
         inSettings { settingsRow(app.buttons["Ask Each Time"]).tap() }
-        resumed.tap()
+        waitForNoSavedPosition("Sample Alpha")
+        card("Sample Alpha").tap()
         let resume = app.buttons["Resume from 0:30"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5), "no resume choice")
         XCTAssertTrue(app.buttons["Start from the Beginning"].exists)
@@ -403,10 +411,17 @@ final class LiquidPlayerUITests: XCTestCase {
         waitForElapsed(30, timeout: 10)
         closeButton.tap()
 
-        // Always Start from the Beginning: no question, and the player opens at 0:00.
+        // Always Start from the Beginning: no saved position on the card either.
         inSettings { settingsRow(app.buttons["Always Start from the Beginning"]).tap() }
+        waitForNoSavedPosition("Sample Alpha")
+        // It was only hidden: back on Resume, the card shows it again.
+        inSettings { settingsRow(app.buttons["Resume Where I Left Off"]).tap() }
         XCTAssertTrue(resumed.waitForExistence(timeout: 10), "saved position was lost")
-        resumed.tap()
+
+        // Starting from the beginning: no question, and the player opens at 0:00.
+        inSettings { settingsRow(app.buttons["Always Start from the Beginning"]).tap() }
+        waitForNoSavedPosition("Sample Alpha")
+        card("Sample Alpha").tap()
         XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Resume from 0:30"].exists)
         XCTAssertTrue(playButton.waitForExistence(timeout: 10))

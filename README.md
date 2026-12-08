@@ -60,7 +60,7 @@ Nothing here has been seen working with a real receiver. On the simulator, the C
 The gear button in the library opens Settings (`Settings/SettingsView.swift`, stored with `@AppStorage`):
 
 - **Skip Back** and **Skip Forward**: 5, 10, 15, 30, 45, 60, 75 or 90 s each (default 10). The player's skip buttons show the length, and the arrow keys and the Lock Screen's skip commands use it.
-- **Videos You Have Started**: Resume Where I Left Off (the default), Always Start from the Beginning, or Ask Each Time, which offers "Resume from m:ss" or "Start from the Beginning" when a started video is opened. Positions are saved whatever the choice, so switching back still finds your place.
+- **Videos You Have Started**: Resume Where I Left Off (the default), Always Start from the Beginning, or Ask Each Time, which offers "Resume from m:ss" or "Start from the Beginning" when a started video is opened. Only Resume Where I Left Off shows how far a video was watched (the bar along the bottom of its card and "Resume at m:ss"); positions are saved whatever the choice, so switching back still finds your place and shows it again.
 
 - **Play Next Video Automatically** (off by default): when a video ends, open the next one in the playlist.
 - **Skip Intros Automatically** and **Skip Credits Automatically** (both off by default): see below.

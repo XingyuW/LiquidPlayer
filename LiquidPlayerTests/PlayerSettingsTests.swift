@@ -21,6 +21,11 @@ struct PlayerSettingsTests {
         #expect(StartDecision(behavior: .ask, savedTime: 95) == .ask(resumeAt: 95))
     }
 
+    @Test("Only Resume Where I Left Off shows how far a video was watched", arguments: ResumeBehavior.allCases)
+    func savedPositionShowsOnlyWhenResuming(behavior: ResumeBehavior) {
+        #expect(behavior.showsSavedPosition == (behavior == .resume))
+    }
+
     @Test func everySkipChoiceHasASymbolAndLabel() {
         for seconds in PlayerSettings.skipChoices {
             #expect(PlayerSettings.skipSymbol(seconds: seconds, forward: true) == "goforward.\(seconds)")
