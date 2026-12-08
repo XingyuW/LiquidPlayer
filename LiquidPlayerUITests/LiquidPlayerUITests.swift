@@ -688,6 +688,58 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertEqual(toast.label, "Screenshot with Subtitles Saved to Photos")
     }
 
+    // MARK: Network streams
+
+    private func openStream(_ address: String) {
+        app.buttons["Add Videos"].tap()
+        let item = app.buttons["Open Network Stream…"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "no Open Network Stream item")
+        tapMenuItem(item)
+        // The alert's own field (SwiftUI's identifiers do not reach it), which
+        // has the keyboard as the alert opens.
+        let field = app.alerts["Open Network Stream"].textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no address field")
+        field.typeText(address)
+        app.alerts.buttons["Play"].tap()
+    }
+
+    /// `-UITestServeHLS` has the app serve an HLS stream with 360p and 180p
+    /// variants on 127.0.0.1:8765 (`DebugHLSServer`).
+    func testNetworkStreamPlaysWithAQualityMenu() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestServeHLS"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["No Videos Yet"].waitForExistence(timeout: 10))
+
+        openStream("not an address")
+        XCTAssertTrue(app.alerts["Can’t Open Stream"].waitForExistence(timeout: 5), "a bad address was accepted")
+        app.alerts.buttons["OK"].tap()
+
+        openStream("http://127.0.0.1:8765/master.m3u8")
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 10), "player did not open")
+        waitForTitle("127.0.0.1")
+        let quality = app.buttons["Quality"]
+        XCTAssertTrue(quality.waitForExistence(timeout: 15), "no Quality menu for a stream with two variants")
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, (elapsedSeconds() ?? 0) < 1 { usleep(200_000) }
+        XCTAssertGreaterThanOrEqual(elapsedSeconds() ?? 0, 1, "the stream did not play")
+
+        tap(quality) { self.menuItem("180p").exists }
+        XCTAssertTrue(menuItem("360p").exists)
+        tapMenuItem(menuItem("180p"))
+        let limited = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '180p'"), object: quality)
+        XCTAssertEqual(XCTWaiter().wait(for: [limited], timeout: 5), .completed, "Quality is \(quality.value ?? "nil")")
+
+        // Auto shows what plays now: 180p until AVPlayer switches up again.
+        tap(quality) { self.menuItem("Auto").exists }
+        tapMenuItem(menuItem("Auto"))
+        let auto = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH 'Auto · '"), object: quality)
+        XCTAssertEqual(XCTWaiter().wait(for: [auto], timeout: 5), .completed, "Quality is \(quality.value ?? "nil")")
+
+        // A stream is not added to the library.
+        closeButton.tap()
+        XCTAssertTrue(app.staticTexts["No Videos Yet"].waitForExistence(timeout: 10))
+    }
+
     // MARK: Chapters
 
     private var chaptersMenu: XCUIElement { app.buttons["Chapters"] }

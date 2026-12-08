@@ -142,6 +142,18 @@ struct PlayerView: View {
             controls
                 .opacity(showControls ? 1 : 0)
 
+            if controller.isPlayingExternally {
+                VStack(spacing: 12) {
+                    Image(systemName: "tv")
+                        .font(.system(size: 56, weight: .medium))
+                    Text("Playing on Another Screen")
+                        .font(.title3.weight(.semibold))
+                }
+                .foregroundStyle(.white.opacity(0.85))
+                .accessibilityElement(children: .combine)
+                .allowsHitTesting(false)
+            }
+
             // Over the controls' scrims, which would dim them, and moved up
             // above the scrubber while the controls show.
             GeometryReader { proxy in
@@ -245,6 +257,8 @@ struct PlayerView: View {
     }
 
     private func saveProgress() {
+        // A stream is not in the library, so it keeps no place.
+        guard !video.isStream else { return }
         library.saveProgress(for: video, time: controller.currentTime, duration: controller.duration)
     }
 
@@ -399,6 +413,10 @@ struct PlayerView: View {
 
                     if !controller.chapters.isEmpty {
                         chaptersMenu
+                    }
+
+                    if !controller.qualities.isEmpty {
+                        qualityMenu
                     }
 
                     if !controller.audioTracks.isEmpty || controller.videoTracks.count > 1 {
@@ -587,6 +605,35 @@ struct PlayerView: View {
             }
     }
 
+    /// An adaptive stream's Quality menu: Auto, or the highest picture
+    /// height to play. Its value says what is playing now.
+    private var qualityMenu: some View {
+        let playing = controller.playingHeight.map { "\($0)p" }
+        let value = controller.quality.map(\.title) ?? (playing.map { "Auto · \($0)" } ?? "Auto")
+        return Image(systemName: "dial.medium")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Quality", isEnabled: showControls, accessibilityValue: value,
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    let auto = ControlMenu.choice("Auto", isOn: controller.quality == nil) { controller.setQuality(nil) }
+                    auto.subtitle = playing.map { "Playing \($0)" }
+                    let choices = controller.qualities.map { quality in
+                        let item = ControlMenu.choice(quality.title, isOn: controller.quality == quality) {
+                            controller.setQuality(quality)
+                        }
+                        item.subtitle = quality.detail
+                        return item
+                    }
+                    return [UIMenu(title: "Quality", options: .displayInline, children: [auto] + choices)]
+                }
+            }
+    }
+
     private func trackSection(_ title: String, _ tracks: [MediaTrack]) -> UIMenu {
         UIMenu(title: title, options: .displayInline, children: tracks.enumerated().map { index, track in
             let item = ControlMenu.choice(track.title(number: index + 1), isOn: track.isSelected) {
@@ -664,13 +711,16 @@ struct PlayerView: View {
                 }
             })
         }
-        actions.append(UIAction(title: "Add Subtitle File…", image: UIImage(systemName: "doc.badge.plus")) { _ in
-            DispatchQueue.main.async {
-                menuOpened()
-                isPickingSubtitles = true
-            }
-        })
-        items.append(UIMenu(title: "", options: .displayInline, children: actions))
+        // A stream has no folder to keep a subtitle file beside it.
+        if !video.isStream {
+            actions.append(UIAction(title: "Add Subtitle File…", image: UIImage(systemName: "doc.badge.plus")) { _ in
+                DispatchQueue.main.async {
+                    menuOpened()
+                    isPickingSubtitles = true
+                }
+            })
+        }
+        if !actions.isEmpty { items.append(UIMenu(title: "", options: .displayInline, children: actions)) }
         return items
     }
 

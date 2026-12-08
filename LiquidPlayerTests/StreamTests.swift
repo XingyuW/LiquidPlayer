@@ -17,6 +17,13 @@ struct StreamTests {
         #expect(NetworkStream.url(from: "javascript://x") == nil)
     }
 
+    @Test func streamsAreNamedByFileOrHost() {
+        #expect(NetworkStream.title(of: URL(string: "https://cdn.example.com/show/master.m3u8")!) == "cdn.example.com")
+        #expect(NetworkStream.title(of: URL(string: "https://example.com/My%20Film.mp4")!) == "My Film")
+        #expect(VideoItem.stream(URL(string: "https://example.com/a/index.m3u8")!).title == "example.com")
+        #expect(VideoItem.stream(URL(string: "https://example.com/a.m3u8")!).isStream)
+    }
+
     @Test func routingSendsWebVideoToAVFoundationAndOtherSchemesToVLC() {
         func native(_ text: String) -> Bool { PlaybackRouting.prefersNativeEngine(for: URL(string: text)!) }
         #expect(native("https://example.com/live.m3u8"))

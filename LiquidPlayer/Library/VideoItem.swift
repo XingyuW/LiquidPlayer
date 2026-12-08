@@ -1,15 +1,22 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// A video file stored in the app's Documents folder.
+/// A video file stored in the app's Documents folder, or a network stream.
 struct VideoItem: Identifiable, Hashable {
     let url: URL
     let addedAt: Date
     let fileSize: Int64
 
     var id: URL { url }
-    var title: String { url.deletingPathExtension().lastPathComponent }
+    var title: String { isStream ? NetworkStream.title(of: url) : url.deletingPathExtension().lastPathComponent }
     var fileName: String { url.lastPathComponent }
+    /// A network address rather than a file: not kept in the library, and
+    /// no resume position or subtitle files.
+    var isStream: Bool { !url.isFileURL }
+
+    static func stream(_ url: URL) -> VideoItem {
+        VideoItem(url: url, addedAt: .now, fileSize: 0)
+    }
 }
 
 /// The files the library lists, imports and opens for other apps.

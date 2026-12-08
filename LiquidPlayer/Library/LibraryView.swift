@@ -16,6 +16,9 @@ struct LibraryView: View {
     @State private var showPhotoPicker = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var pendingDelete: VideoItem?
+    @State private var showStreamPrompt = false
+    @State private var streamAddress = ""
+    @State private var streamError: String?
     @Namespace private var zoom
 
     private let columns = [GridItem(.adaptive(minimum: 280, maximum: 400), spacing: 24)]
@@ -54,6 +57,11 @@ struct LibraryView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         importButtons
+                        Divider()
+                        Button("Open Network Stream…", systemImage: "network") {
+                            streamAddress = ""
+                            showStreamPrompt = true
+                        }
                     } label: {
                         Label("Add Videos", systemImage: "plus")
                     }
@@ -93,6 +101,21 @@ struct LibraryView: View {
                 .navigationTransition(.zoom(sourceID: request.video.id, in: zoom))
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .alert("Open Network Stream", isPresented: $showStreamPrompt) {
+            TextField("https://example.com/live.m3u8", text: $streamAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+            Button("Cancel", role: .cancel) {}
+            Button("Play") { playStream(streamAddress) }
+        } message: {
+            Text("An HLS playlist, a video file on the web, or an RTSP, RTMP, UDP, SMB or FTP address.")
+        }
+        .alert("Can’t Open Stream", isPresented: Binding(get: { streamError != nil }, set: { if !$0 { streamError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(streamError ?? "")
+        }
         .onOpenURL { url in
             // A video opened in Liquid Player from another app or from Files.
             Task {
@@ -155,6 +178,15 @@ struct LibraryView: View {
 
     private func play(_ video: VideoItem, from time: Double) {
         playing = PlayRequest(video: video, startTime: time, playlist: filtered)
+    }
+
+    private func playStream(_ address: String) {
+        guard let url = NetworkStream.url(from: address) else {
+            streamError = "“\(address)” isn’t a stream address. Use one that starts with http://, https://, rtsp://, rtmp://, udp://, smb:// or ftp://."
+            return
+        }
+        let stream = VideoItem.stream(url)
+        playing = PlayRequest(video: stream, startTime: 0, playlist: [stream])
     }
 
     // MARK: Pieces
