@@ -279,7 +279,7 @@ To check that Release is unaffected, build with `-configuration Release` and con
 
 Not done:
 
-- **OpenSubtitles** search needs an API key from opensubtitles.com.
+- **OpenSubtitles** search was left out (it would need an API key from opensubtitles.com). Subtitle files can still be added from Files or found beside a video.
 
 Built but not seen working, because the simulator cannot show it (each is described in its section above):
 
