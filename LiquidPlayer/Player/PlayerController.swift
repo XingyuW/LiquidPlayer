@@ -19,6 +19,8 @@ final class PlayerController {
     private(set) var isScrubbing = false
     private(set) var errorMessage: String?
     private(set) var canPictureInPicture = false
+    /// Goes up by one each time the video plays to its end.
+    private(set) var endCount = 0
     private(set) var isPictureInPictureActive = false
 
     static let unsupportedFormatMessage = "Liquid Player can’t open this file. It may be damaged, or in a format that isn’t supported."
@@ -163,6 +165,7 @@ final class PlayerController {
             if seconds.isFinite, seconds > 0 { duration = seconds }
         case .reachedEnd:
             isPlaying = false
+            endCount += 1
         case let .failed(message):
             errorMessage = message
         case let .pictureInPicture(possible, active):
