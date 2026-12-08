@@ -10,7 +10,10 @@ final class NowPlayingSession {
     private let title: String
     private var targets: [(MPRemoteCommand, Any)] = []
 
-    init(controller: PlayerController, title: String, skipBackward: Double = 10, skipForward: Double = 10) {
+    /// `onNext` and `onPrevious` move through the playlist; without them the
+    /// track buttons are turned off.
+    init(controller: PlayerController, title: String, skipBackward: Double = 10, skipForward: Double = 10,
+         onNext: (() -> Void)? = nil, onPrevious: (() -> Void)? = nil) {
         self.controller = controller
         self.title = title
 
@@ -22,6 +25,10 @@ final class NowPlayingSession {
         center.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipBackward)]
         add(center.skipForwardCommand) { $0.skip(by: skipForward) }
         add(center.skipBackwardCommand) { $0.skip(by: -skipBackward) }
+        center.nextTrackCommand.isEnabled = onNext != nil
+        center.previousTrackCommand.isEnabled = onPrevious != nil
+        if let onNext { add(center.nextTrackCommand) { _ in onNext() } }
+        if let onPrevious { add(center.previousTrackCommand) { _ in onPrevious() } }
         let seek = center.changePlaybackPositionCommand
         seek.isEnabled = true
         targets.append((seek, seek.addTarget { [weak controller] event in

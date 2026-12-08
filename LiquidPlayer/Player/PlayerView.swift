@@ -3,7 +3,9 @@ import AVFoundation
 
 /// Full screen player with floating Liquid Glass controls.
 struct PlayerView: View {
-    let video: VideoItem
+    /// The videos Previous and Next move through, at the one playing.
+    @State private var queue: PlaybackQueue<VideoItem>
+    private var video: VideoItem { queue.current }
 
     @Environment(VideoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -27,11 +29,16 @@ struct PlayerView: View {
     @AppStorage(PlayerSettings.skipForwardKey) private var storedSkipForward = PlayerSettings.defaultSkip
     private var skipBackward: Int { PlayerSettings.skipSeconds(storedSkipBackward) }
     private var skipForward: Int { PlayerSettings.skipSeconds(storedSkipForward) }
+    @AppStorage(PlayerSettings.resumeBehaviorKey) private var resumeBehavior = ResumeBehavior.resume
+    @AppStorage(PlayerSettings.playNextKey) private var playNext = false
+    @AppStorage(PlayerSettings.repeatKey) private var storedRepeat = PlaybackQueue<VideoItem>.Repeat.off.rawValue
+    @AppStorage(PlayerSettings.shuffleKey) private var storedShuffle = false
 
     private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
-    init(video: VideoItem, startTime: Double) {
-        self.video = video
+    /// Plays `video` from `startTime`; Previous and Next move through `playlist`.
+    init(video: VideoItem, startTime: Double, playlist: [VideoItem] = []) {
+        _queue = State(initialValue: PlaybackQueue(items: playlist, current: video))
         _controller = State(initialValue: PlayerController(url: video.url, startAt: startTime))
     }
 
@@ -81,14 +88,9 @@ struct PlayerView: View {
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(.hidden)
         .onAppear {
-            #if DEBUG
-            controller.start(autoplay: DebugTestHooks.autoplay)
-            #else
-            controller.start()
-            #endif
-            nowPlaying = NowPlayingSession(controller: controller, title: video.title,
-                                           skipBackward: Double(skipBackward),
-                                           skipForward: Double(skipForward))
+            queue.repeatMode = PlaybackQueue<VideoItem>.Repeat(rawValue: storedRepeat) ?? .off
+            if storedShuffle { queue.setShuffled(true) }
+            startController()
             scheduleHide()
         }
         .onDisappear {
@@ -103,6 +105,10 @@ struct PlayerView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { saveProgress() }
         }
+        // A new controller starts at 0, which is not an end.
+        .onChange(of: controller.endCount) { _, count in
+            if count > 0 { videoEnded() }
+        }
         .onChange(of: controller.isPlaying) { _, playing in
             if playing { scheduleHide() } else { reveal() }
             nowPlaying?.update()
@@ -116,6 +122,74 @@ struct PlayerView: View {
 
     private func saveProgress() {
         library.saveProgress(for: video, time: controller.currentTime, duration: controller.duration)
+    }
+
+    // MARK: Playlist
+
+    private func startController() {
+        #if DEBUG
+        controller.start(autoplay: DebugTestHooks.autoplay)
+        #else
+        controller.start()
+        #endif
+        nowPlaying = NowPlayingSession(
+            controller: controller, title: video.title,
+            skipBackward: Double(skipBackward), skipForward: Double(skipForward),
+            onNext: queue.items.count > 1 ? { playNextVideo() } : nil,
+            onPrevious: queue.items.count > 1 ? { playPreviousVideo() } : nil
+        )
+    }
+
+    /// Saves the current video's place and opens the queue's current one,
+    /// at its saved place if the Resume setting says so, at the same speed.
+    private func switchTo(_ newQueue: PlaybackQueue<VideoItem>) {
+        saveProgress()
+        nowPlaying?.end()
+        let rate = controller.rate
+        controller.stop()
+        queue = newQueue
+        let saved = library.resumeTime(for: video)
+        let start = resumeBehavior == .resume ? saved : 0
+        controller = PlayerController(url: video.url, startAt: start)
+        controller.setRate(rate)
+        zoom = VideoZoom()
+        startController()
+        reveal()
+    }
+
+    private func playNextVideo() {
+        var next = queue
+        guard next.next() != nil else { return }
+        switchTo(next)
+    }
+
+    /// Past the first 3 s, Previous goes back to the start of this video.
+    private func playPreviousVideo() {
+        var previous = queue
+        if controller.currentTime > 3 || previous.previous() == nil {
+            controller.seek(to: 0)
+        } else {
+            switchTo(previous)
+        }
+    }
+
+    private func videoEnded() {
+        var next = queue
+        switch next.endAction(continuous: playNext) {
+        case .replay: controller.play()
+        case .play: switchTo(next)
+        case .stop: break
+        }
+    }
+
+    private func setRepeat(_ mode: PlaybackQueue<VideoItem>.Repeat) {
+        queue.repeatMode = mode
+        storedRepeat = mode.rawValue
+    }
+
+    private func setShuffle(_ on: Bool) {
+        queue.setShuffled(on)
+        storedShuffle = on
     }
 
     // MARK: Controls
@@ -188,6 +262,8 @@ struct PlayerView: View {
                     speedMenu
 
                     pictureMenu
+
+                    playbackOrderMenu
 
                     if controller.canPictureInPicture || controller.isPictureInPictureActive {
                         pictureInPictureButton
@@ -283,6 +359,43 @@ struct PlayerView: View {
         return items
     }
 
+    private var playbackOrderSymbol: String {
+        if queue.repeatMode == .one { return "repeat.1" }
+        if queue.isShuffled { return "shuffle" }
+        return queue.repeatMode == .all ? "repeat" : "list.bullet"
+    }
+
+    private var playbackOrderMenu: some View {
+        Image(systemName: playbackOrderSymbol)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Playback Order", isEnabled: showControls,
+                            accessibilityValue: "Repeat \(queue.repeatMode.title), Shuffle \(queue.isShuffled ? "On" : "Off"), "
+                                + "Play Next \(playNext ? "On" : "Off")",
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    playbackOrderItems
+                }
+            }
+    }
+
+    private var playbackOrderItems: [UIMenuElement] {
+        let repeats = PlaybackQueue<VideoItem>.Repeat.allCases.map { mode in
+            ControlMenu.choice(mode.menuTitle, isOn: queue.repeatMode == mode) { setRepeat(mode) }
+        }
+        return [
+            UIMenu(title: "Repeat", options: .displayInline, children: repeats),
+            UIMenu(title: "", options: .displayInline, children: [
+                ControlMenu.choice("Shuffle", isOn: queue.isShuffled) { setShuffle(!queue.isShuffled) },
+                ControlMenu.choice("Play Next Automatically", isOn: playNext) { playNext.toggle() },
+            ]),
+        ]
+    }
+
     private func choose<Value>(_ keyPath: WritableKeyPath<VideoFraming, Value>, _ value: Value) {
         withAnimation(.smooth) {
             framing[keyPath: keyPath] = value
@@ -344,6 +457,14 @@ struct PlayerView: View {
     private var transport: some View {
         GlassEffectContainer(spacing: 40) {
             HStack(spacing: 44) {
+                if hasPlaylist {
+                    transportButton("backward.end.fill", diameter: 60, font: .system(size: 22, weight: .semibold)) {
+                        playPreviousVideo()
+                    }
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
+                    .accessibilityLabel("Previous Video")
+                }
+
                 transportButton(PlayerSettings.skipSymbol(seconds: skipBackward, forward: false),
                                 diameter: 76, font: .system(size: 28, weight: .semibold)) {
                     controller.skip(by: -Double(skipBackward))
@@ -365,9 +486,21 @@ struct PlayerView: View {
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 .accessibilityLabel(PlayerSettings.skipLabel(seconds: skipForward, forward: true))
+
+                if hasPlaylist {
+                    transportButton("forward.end.fill", diameter: 60, font: .system(size: 22, weight: .semibold)) {
+                        playNextVideo()
+                    }
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+                    .disabled(!queue.hasNext)
+                    .opacity(queue.hasNext ? 1 : 0.4)
+                    .accessibilityLabel("Next Video")
+                }
             }
         }
     }
+
+    private var hasPlaylist: Bool { queue.items.count > 1 }
 
     private func transportButton(
         _ symbol: String,

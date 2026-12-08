@@ -389,6 +389,79 @@ final class LiquidPlayerUITests: XCTestCase {
         waitForElapsed(0)
     }
 
+    // MARK: Playlist
+
+    private var playbackOrderMenu: XCUIElement { app.buttons["Playback Order"] }
+
+    private func waitForTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "player is not showing \(title)", file: file, line: line)
+    }
+
+    /// The library lists Broken Clip, Unsupported Clip, Sample Gamma, Sample
+    /// Beta and Sample Alpha, newest first; the player follows that order.
+    func testPreviousAndNextFollowTheLibrary() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Gamma")
+        waitForTitle("Sample Gamma")
+        let next = app.buttons["Next Video"], previous = app.buttons["Previous Video"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+
+        tap(next) { self.app.staticTexts["Sample Beta"].exists }
+        tap(next) { self.app.staticTexts["Sample Alpha"].exists }
+        revealControls()
+        XCTAssertFalse(next.isEnabled, "Next should be off on the last video")
+
+        // Within the first 3 s, Previous goes to the previous video.
+        tap(previous) { self.app.staticTexts["Sample Beta"].exists }
+
+        // Past 3 s it goes back to the start of this one.
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(10)
+        tap(previous) { self.elapsedSeconds() == 0 }
+        XCTAssertTrue(app.staticTexts["Sample Beta"].exists)
+    }
+
+    func testPlayNextAndRepeatOneAtTheEnd() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Gamma")        // 30 s
+        waitForTitle("Sample Gamma")
+
+        tap(playbackOrderMenu) { self.app.buttons["Play Next Automatically"].exists }
+        tapMenuItem(app.buttons["Play Next Automatically"])
+        XCTAssertTrue(NSPredicate(format: "value CONTAINS 'Play Next On'").evaluate(with: playbackOrderMenu))
+
+        // Play the last 10 s (play at the very end would start over): the
+        // next video opens by itself.
+        for expected in [10, 20] {
+            app.buttons["Forward 10 Seconds"].tap()
+            waitForElapsed(expected)
+        }
+        tap(playButton) { self.pauseButton.exists }
+        XCTAssertTrue(app.staticTexts["Sample Beta"].waitForExistence(timeout: 20), "Sample Beta did not open after Gamma ended")
+
+        // Repeat One plays the same video again instead.
+        tap(playbackOrderMenu) { self.app.buttons["Repeat One"].exists }
+        tapMenuItem(app.buttons["Repeat One"])
+        XCTAssertTrue(NSPredicate(format: "value BEGINSWITH 'Repeat One'").evaluate(with: playbackOrderMenu))
+        revealControls()
+        if pauseButton.exists { tap(pauseButton) { self.playButton.exists } }
+        // Beta is 40 s: from 30 s it ends within about 10 s and starts again.
+        for expected in [10, 20, 30] {
+            app.buttons["Forward 10 Seconds"].tap()
+            waitForElapsed(expected)
+        }
+        tap(playButton) { self.pauseButton.exists }
+        let deadline = Date().addingTimeInterval(20)
+        var restarted = false
+        while Date() < deadline {
+            if let value = elapsedSeconds(), value < 5, app.staticTexts["Sample Beta"].exists { restarted = true; break }
+            usleep(200_000)
+        }
+        XCTAssertTrue(restarted, "Repeat One did not start Sample Beta again (at \(elapsedLabel() ?? "?"))")
+    }
+
     // MARK: 8e Unsupported file
 
     func testUnsupportedFileShowsErrorWithoutCrashing() {

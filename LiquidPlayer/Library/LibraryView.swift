@@ -7,9 +7,7 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var query = ""
-    @State private var playing: VideoItem?
-    /// Where the video in `playing` starts.
-    @State private var startTime: Double = 0
+    @State private var playing: PlayRequest?
     /// A started video waiting for "Resume" or "Start from the Beginning".
     @State private var resumeChoice: ResumeChoice?
     @State private var showSettings = false
@@ -89,10 +87,10 @@ struct LibraryView: View {
             Task { await library.ingest(movies.map(\.url), move: true) }
             return true
         }
-        .fullScreenCover(item: $playing) { video in
-            PlayerView(video: video, startTime: startTime)
+        .fullScreenCover(item: $playing) { request in
+            PlayerView(video: request.video, startTime: request.startTime, playlist: request.playlist)
                 .environment(library)
-                .navigationTransition(.zoom(sourceID: video.id, in: zoom))
+                .navigationTransition(.zoom(sourceID: request.video.id, in: zoom))
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .confirmationDialog(
@@ -148,8 +146,7 @@ struct LibraryView: View {
     }
 
     private func play(_ video: VideoItem, from time: Double) {
-        startTime = time
-        playing = video
+        playing = PlayRequest(video: video, startTime: time, playlist: filtered)
     }
 
     // MARK: Pieces
@@ -205,4 +202,15 @@ struct LibraryView: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
+}
+
+/// What the player opens with. Everything the player needs travels in the
+/// presented item: a full-screen cover's content does not see later changes
+/// to other state, so a separate start time or playlist could arrive stale.
+private struct PlayRequest: Identifiable {
+    let video: VideoItem
+    let startTime: Double
+    /// The cards shown when the video was opened, for Previous and Next.
+    let playlist: [VideoItem]
+    var id: URL { video.id }
 }
