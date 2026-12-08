@@ -29,6 +29,7 @@ The gear button in the library opens Settings (`Settings/SettingsView.swift`, st
 
 - **Play Next Video Automatically** (off by default): when a video ends, open the next one in the playlist.
 - **Skip Intros Automatically** and **Skip Credits Automatically** (both off by default): see below.
+- **Gestures** (all on by default): Swipe Sideways to Seek, Swipe Up or Down on the Left for Brightness, Swipe Up or Down on the Right for Volume, and Double-Tap the Sides to Skip. See below.
 
 The resume position is saved when the player closes and also when the app goes to the background, so a video left in the background keeps its place if the system ends the app.
 
@@ -103,6 +104,20 @@ Known differences from the AVFoundation engine:
 - libVLC's thumbnailer does not keep the aspect ratio by itself, so the card's height is worked out from the video track's size and pixel shape.
 - libVLC has no stretch mode, so Stretch and forced ratios tell it the picture has the shape of the view it draws in. That shape comes from the player's layout, not the view's bounds: SwiftUI updates the view before resizing it, and libVLC, given the old shape and then the new one while paused, kept the first. A new shape only applies from the next decoded frame, so changing it while paused steps one frame forward, as a seek does.
 
+## Seek previews and gestures
+
+While the slider is being dragged, a bubble above its thumb shows the frame at that point and its time. Frames come from a second reader of the file, so playback is not disturbed: AVFoundation's image generator (within a second of the point, which is much faster than an exact frame) or libVLC's thumbnailer. Requests are coalesced, one at a time and then the latest, rounded to the second (`Player/SeekPreview.swift`).
+
+On the unzoomed video (a zoomed one pans instead), one finger:
+
+- **Swipe sideways** to seek, showing the same preview and how far the swipe has moved. The whole width of the screen is 90 s, or the whole video if it is shorter.
+- **Swipe up or down on the left half** to set the screen brightness, and **on the right half** the volume. Two thirds of the screen's height covers the whole range.
+- **Double-tap the left or right third** to skip back or forward by the Skip lengths, or the middle to play or pause.
+
+A swipe's direction is decided once, after 16 points of movement, and kept until the finger lifts; a pinch that starts during a swipe undoes it (`Player/SwipeControl.swift`). Each gesture can be turned off in Settings, and with Double-Tap off a single tap shows or hides the controls without waiting for a second one.
+
+iOS lets apps set the volume only through the slider of an `MPVolumeView`, so the player keeps a nearly invisible one while the volume swipe is on. While it is there iOS does not show its own volume indicator, so the player shows its own for the volume buttons too (`Player/GestureFeedback.swift`).
+
 ## Structure
 
 | File | Role |
@@ -117,6 +132,9 @@ Known differences from the AVFoundation engine:
 | `Player/VideoFraming.swift` | Scaling, forced aspect ratio and zoom geometry |
 | `Player/PlaybackQueue.swift` | The playlist: Previous and Next, Repeat, Shuffle and what happens at the end |
 | `Player/Chapters.swift` | Chapters, and the intros and credits found from their names |
+| `Player/SeekPreview.swift` | Coalesced requests for the seek preview frame |
+| `Player/SwipeControl.swift` | What a swipe controls, and how far it moves |
+| `Player/GestureFeedback.swift` | The gesture indicator, screen brightness and system volume |
 | `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing |
 | `Settings/PlayerSettings.swift` | Setting keys, skip lengths, resume behaviour and the start decision |
 | `Settings/SettingsView.swift` | The Settings screen |
@@ -134,8 +152,8 @@ Known differences from the AVFoundation engine:
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), and AVFoundation reading the chapter track of a generated MP4.
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; and how swipes are decided and how far they move.
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
