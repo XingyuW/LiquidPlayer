@@ -68,3 +68,5 @@ build/
 .DS_Store
 # Generated test media (ffmpeg); never commit
 TestMedia/
+# App Store screenshots: large images, kept out of git like the other media
+AppStore/Screenshots/

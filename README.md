@@ -208,6 +208,19 @@ The camera button takes a **Screenshot**, or a **Screenshot with Subtitles** dra
 
 `Assets.xcassets/AppIcon.appiconset/AppIcon.png` is a single 1024 × 1024 opaque PNG (iPadOS rounds the corners and makes the smaller sizes). It was cut from a 1536 × 1024 mock-up of the icon: the square inside the rounded tile (760 px, so neither the tile's rim nor the background around it shows), with its soft background extended 40 px on each side so the X keeps the proportion it has in the mock-up, then scaled up to 1024. The mock-up was small, so the icon is slightly soft at full size; a larger original would make a sharper one. There are no separate dark or tinted versions: iPadOS makes those from this one.
 
+## App Store
+
+What is ready for submission:
+
+- **Privacy manifest.** `LiquidPlayer/PrivacyInfo.xcprivacy` covers the app's own code: no tracking, no data collected. It names two APIs with required reasons: UserDefaults (CA92.1, the settings and saved positions) and file timestamps (C617.1 and DDA9.1, the creation dates the library sorts by and shows on each card). The Google Cast SDK comes with its own manifest, which declares Device ID, Diagnostics and Product Interaction as collected, not linked to the user and not used for tracking. App Store Connect's App Privacy answers have to include those.
+- **Export compliance.** `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `NO`. The app has no encryption of its own; HTTPS streams use standard TLS (the system's, or the one built into libVLC), which Apple's export rules treat as exempt. With the key set, App Store Connect doesn't ask about encryption on each upload. Whether that answer fits is the account holder's call.
+- **Release build.** A Release archive builds and signs with the WE-Sensing team (57 MB: VLCKit about 45 MB, Google Cast about 10 MB). The DEBUG-only test hooks are not in it, and the archive carries the privacy manifest and the encryption key.
+- **Screenshots.** Three 13-inch iPad screenshots, 2752 × 2064 landscape, opaque PNG (App Store Connect refuses screenshots with an alpha channel): the library, a video page with its played shade, and the player paused with its controls showing. They are in `AppStore/Screenshots/`, which git ignores like the other media. They were taken on the iPad Pro 13-inch (M5) simulator with the status bar set to 9:41, full battery and full Wi-Fi (`xcrun simctl status_bar … override`). The videos in them are original clips generated with ffmpeg (gradients, a Mandelbrot zoom, Game of Life and similar), so they show nobody else's content.
+
+Still to be done in App Store Connect, by the account holder: create the app record for `com.wesensing.liquidplayer`, accept the agreements, add a privacy policy URL and a support URL, answer App Privacy (see above), set the age rating, and write the description, keywords and category. Then upload the build and submit it for review.
+
+Open questions before shipping: the licences of VLCKit (LGPL 2.1, with some GPL plugins) and the Google Cast terms (see their sections above), and Cast has never been tried with a real receiver.
+
 ## Structure
 
 | File | Role |
