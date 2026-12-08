@@ -55,6 +55,13 @@ struct PlayerView: View {
     /// The subtitle timing panel.
     @State private var isAdjustingTiming = false
     @State private var isPickingSubtitles = false
+    /// The Cast session the video is handed to while it lasts.
+    private var cast: CastSessions { CastSessions.shared }
+    /// The subtitles last sent to the Cast receiver (track, delay), to send
+    /// them again when they change.
+    @State private var castSubtitles: String?
+    /// Whether Google's Cast button is showing (it hides while it can't cast).
+    @State private var isCastButtonShown = false
     /// A short message shown at the top, such as a saved screenshot.
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
@@ -156,14 +163,17 @@ struct PlayerView: View {
 
             // Over the controls' scrims, which would dim them, and moved up
             // above the scrubber while the controls show.
-            GeometryReader { proxy in
-                SubtitleLayer(primary: controller.subtitles.primaryCues, secondary: controller.subtitles.secondaryCues,
-                              style: subtitleStyle, size: proxy.size,
-                              bottomInset: showControls ? 90 : 0, topInset: showControls ? 70 : 0)
-                    .animation(.smooth(duration: 0.3), value: showControls)
+            // While casting, the receiver shows the subtitles.
+            if !controller.isCasting {
+                GeometryReader { proxy in
+                    SubtitleLayer(primary: controller.subtitles.primaryCues, secondary: controller.subtitles.secondaryCues,
+                                  style: subtitleStyle, size: proxy.size,
+                                  bottomInset: showControls ? 90 : 0, topInset: showControls ? 70 : 0)
+                        .animation(.smooth(duration: 0.3), value: showControls)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
 
             // Shown while an intro or credits play, whether or not the other
             // controls are showing, like a streaming app's.
@@ -200,6 +210,14 @@ struct PlayerView: View {
             menuClosed()
             guard case let .success(urls) = result, let url = urls.first else { return }
             Task { await controller.subtitles.addFile(url, video: video.url) }
+        }
+        .alert("Can’t Cast This Video", isPresented: Binding(
+            get: { controller.castError != nil },
+            set: { if !$0 { controller.castError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(controller.castError ?? "")
         }
         .alert("Subtitles", isPresented: Binding(
             get: { controller.subtitles.errorMessage != nil },
@@ -254,6 +272,39 @@ struct PlayerView: View {
         .onChange(of: subtitleSize) { controller.subtitles.engineScale = subtitleSize.engineScale }
         .onChange(of: controller.rate) { nowPlaying?.update() }
         .onChange(of: Int(controller.currentTime) / 5) { nowPlaying?.update() }
+        // A Cast session started or ended: hand the video over, or take it back.
+        .onChange(of: cast.changes) {
+            if cast.isConnected { castVideo() } else { controller.endRemotePlayback() }
+        }
+        // Other subtitles go to the receiver with the video, so it is sent again.
+        .onChange(of: controller.subtitles.primaryID) { recastIfSubtitlesChanged() }
+        .onChange(of: isAdjustingTiming) { recastIfSubtitlesChanged() }
+    }
+
+    // MARK: Casting
+
+    /// The main subtitles as the receiver would get them.
+    private var subtitlesForCast: (signature: String, subtitles: CastEngine.Subtitles?) {
+        guard let main = controller.subtitles.primaryTrackCues else { return ("none", nil) }
+        let subtitles = CastEngine.Subtitles(webVTT: WebVTTWriter.document(main.cues, delay: main.delay),
+                                             language: main.track.language,
+                                             name: main.track.title(number: controller.subtitles.number(of: main.track)))
+        return ("\(main.track.id)|\(main.delay)", subtitles)
+    }
+
+    /// Plays the video on the connected Cast receiver.
+    private func castVideo() {
+        guard let client = cast.client, let name = cast.deviceName, controller.errorMessage == nil else { return }
+        let engine = CastEngine(client: client, deviceName: name, title: video.title)
+        let subtitles = subtitlesForCast
+        engine.subtitles = subtitles.subtitles
+        castSubtitles = subtitles.signature
+        Task { await controller.beginRemotePlayback(on: engine, deviceName: name) }
+    }
+
+    private func recastIfSubtitlesChanged() {
+        guard controller.isCasting, !isAdjustingTiming, subtitlesForCast.signature != castSubtitles else { return }
+        castVideo()
     }
 
     private func saveProgress() {
@@ -270,10 +321,18 @@ struct PlayerView: View {
         controller.subtitles.secondLanguage = secondSubtitleLanguage.isEmpty ? nil : secondSubtitleLanguage
         controller.subtitles.engineScale = subtitleSize.engineScale
         #if DEBUG
-        controller.start(autoplay: DebugTestHooks.autoplay)
+        let starting = controller.start(autoplay: DebugTestHooks.autoplay)
         #else
-        controller.start()
+        let starting = controller.start()
         #endif
+        // With a Cast session on, the video goes to the receiver once open here.
+        if cast.isConnected {
+            let opened = controller
+            Task {
+                await starting?.value
+                if opened === controller, cast.isConnected { castVideo() }
+            }
+        }
         controller.autoSkip = PlayerSettings.autoSkipKinds(intro: autoSkipIntro, credits: autoSkipCredits)
         nowPlaying = NowPlayingSession(
             controller: controller, title: video.title,
@@ -407,7 +466,9 @@ struct PlayerView: View {
                 HStack(spacing: 14) {
                     speedMenu
 
-                    pictureMenu
+                    if !controller.isCasting {
+                        pictureMenu
+                    }
 
                     playbackOrderMenu
 
@@ -415,25 +476,39 @@ struct PlayerView: View {
                         chaptersMenu
                     }
 
-                    if !controller.qualities.isEmpty {
+                    // The picture, its tracks and Picture in Picture belong to
+                    // this iPad's engine, so they go while casting.
+                    if !controller.qualities.isEmpty, !controller.isCasting {
                         qualityMenu
                     }
 
-                    if !controller.audioTracks.isEmpty || controller.videoTracks.count > 1 {
+                    if !controller.audioTracks.isEmpty || controller.videoTracks.count > 1, !controller.isCasting {
                         tracksMenu
                     }
 
                     subtitlesMenu
 
-                    screenshotMenu
+                    if !controller.isCasting {
+                        screenshotMenu
+                    }
 
-                    if controller.canPictureInPicture || controller.isPictureInPictureActive {
+                    if controller.canPictureInPicture || controller.isPictureInPictureActive, !controller.isCasting {
                         pictureInPictureButton
                     }
 
-                    AirPlayButton(isEnabled: showControls)
-                        .frame(width: 50, height: 50)
+                    // Kept in the bar while Google hides it, at no width and
+                    // with the bar's spacing taken back, so it can show again.
+                    CastButton(isEnabled: showControls, isShown: $isCastButtonShown)
+                        .frame(width: isCastButtonShown ? 50 : 0, height: 50)
                         .glassEffect(.regular.interactive(), in: .circle)
+                        .opacity(isCastButtonShown ? 1 : 0)
+                        .padding(.leading, isCastButtonShown ? 0 : -14)
+
+                    if !controller.isCasting {
+                        AirPlayButton(isEnabled: showControls)
+                            .frame(width: 50, height: 50)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    }
                 }
             }
         }

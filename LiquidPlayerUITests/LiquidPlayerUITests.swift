@@ -688,6 +688,43 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertEqual(toast.label, "Screenshot with Subtitles Saved to Photos")
     }
 
+    // MARK: Google Cast
+
+    /// The Cast button opens Google's device list. No receiver is needed:
+    /// the list may be empty ("No devices available") or not, and is closed
+    /// without connecting, so the video stays on this iPad.
+    func testCastButtonOpensTheDeviceList() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Alpha")
+        // Google shows its button only once it has checked the network,
+        // some seconds after launch; until then the bar leaves no gap for it.
+        let cast = app.buttons["Cast"]
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline, !(cast.exists && cast.frame.width == 50) { usleep(250_000) }
+        XCTAssertEqual(cast.frame.size, CGSize(width: 50, height: 50), "the Cast button did not show")
+        XCTAssertLessThan(cast.frame.maxX, app.buttons["AirPlay"].firstMatch.frame.minX, "Cast sits before AirPlay")
+
+        // The first tap after installing shows Google's note about Local
+        // Network access instead; its OK leads on, and the next tap opens the list.
+        let explainerOK = app.buttons["LNAOKButton"]
+        let cancel = app.buttons["Cancel"]
+        tap(cast) { explainerOK.exists || cancel.exists }
+        if explainerOK.exists {
+            explainerOK.tap()
+            XCTAssertTrue(explainerOK.waitForNonExistence(timeout: 5))
+            tap(cast) { cancel.exists }
+        }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "the device list did not open")
+        tapMenuItem(cancel)
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "the device list did not close")
+
+        // Still playing here: the picture's own controls are there.
+        revealControls()
+        XCTAssertTrue(app.buttons["Picture Size"].exists, "the player acted as if casting")
+        XCTAssertTrue(app.buttons["AirPlay"].firstMatch.exists)
+    }
+
     // MARK: Network streams
 
     private func openStream(_ address: String) {

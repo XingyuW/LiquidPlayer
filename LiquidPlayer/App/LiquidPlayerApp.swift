@@ -17,6 +17,8 @@ struct LiquidPlayerApp: App {
         // 5.1 and 7.1 tracks reach outputs with that many channels (HDMI,
         // AirPlay receivers) instead of being mixed down to stereo first.
         try? AVAudioSession.sharedInstance().setSupportsMultichannelContent(true)
+
+        CastSessions.setUp()
     }
 
     var body: some Scene {

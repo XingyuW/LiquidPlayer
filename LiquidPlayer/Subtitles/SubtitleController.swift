@@ -55,6 +55,14 @@ final class SubtitleController {
     @ObservationIgnored private var timer: Timer?
 
     func id(for slot: Slot) -> String? { slot == .primary ? primaryID : secondaryID }
+
+    /// The main subtitle track with all its cues and its delay, for a Cast
+    /// receiver to draw. Nil when none is chosen, or only the engine can
+    /// read the chosen one.
+    var primaryTrackCues: (track: SubtitleTrack, cues: [SubtitleCue], delay: Double)? {
+        guard let id = primaryID, let track = track(for: .primary), let list = cues[id] else { return nil }
+        return (track, list, primaryDelay)
+    }
     func delay(for slot: Slot) -> Double { slot == .primary ? primaryDelay : secondaryDelay }
     func track(for slot: Slot) -> SubtitleTrack? { id(for: slot).flatMap { id in tracks.first { $0.id == id } } }
 
