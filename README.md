@@ -24,7 +24,7 @@ iPadOS has no built-in type for many of the containers VLCKit plays, so `Info.pl
 
 ## Video page
 
-Tapping a card opens the video's page instead of playing it. The page shows the video's first frame, its file name, length, format (the container, such as "MPEG-4 (MP4)" or "Matroska (MKV)"), the video codec and size (such as "HEVC, 3840 × 2160") and the file size, and a **Play** button. With Resume Where I Left Off, a started video's Play button shows how much has been played ("42% played", rounded down, from 1 to 99) and the frame has the same blue bar as its card; with the other two resume settings it shows neither. Play starts the video by the resume setting, so Ask Each Time still asks first, and closing the player returns to the page.
+Tapping a card opens the video's page instead of playing it. The video's first frame fills the page and fades into the page background towards the bottom (white, or black in Dark Mode). Over the faded part sit the file name; its length, format (the container, such as "MPEG-4 (MP4)" or "Matroska (MKV)"), video codec and size (such as "HEVC, 3840 × 2160") and file size, as captions and values straight on the page (in one row, or two by two where the row doesn't fit); and a wide Liquid Glass **Play** button. With Resume Where I Left Off, a started video's Play button is shaded grey from the left as far as it has been played (VoiceOver reads it as a percentage); with the other two resume settings it is not. Play starts the video by the resume setting, so Ask Each Time still asks first, and closing the player returns to the page. Until the first frame has loaded the page shows the card's frame; a file with no frame gets a plain grey wash.
 
 The details come from the engine that would play the file (`VideoDetailsLoader`, like the card's `VideoMetadataLoader`): AVFoundation reads the exact first frame and the track's format, and VLCKit does the same for everything else. Codec names come from the track's four-character code; one not in the list is shown as VLCKit names it, or as the code itself. Playing from a card's context menu, or a video opened from another app, still starts playing straight away.
 
@@ -214,7 +214,7 @@ The camera button takes a **Screenshot**, or a **Screenshot with Subtitles** dra
 | `Library/VideoItem.swift` | A library video or a stream, and the file types the library lists |
 | `Library/VideoCard.swift` | Thumbnail card with glass duration badge |
 | `Library/VideoMetadata.swift` | Card thumbnail and duration from AVFoundation or VLCKit |
-| `Library/VideoDetailView.swift` | A video's page: first frame, file name, length, format, Play with the played percentage |
+| `Library/VideoDetailView.swift` | A video's page: first frame as the background, file name, length, format, Play shaded as far as played |
 | `Library/VideoDetails.swift` | The page's details from AVFoundation or VLCKit, codec and container names, the played percentage |
 | `Player/PlayerController.swift` | Player state and rules (resume, skip, scrubbing, fallback) |
 | `Player/PlayerView.swift` | Full screen player with glass controls, pinch zoom and pan |
