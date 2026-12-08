@@ -1,20 +1,31 @@
 # Liquid Player
 
-An iPad video player for local files and network streams, written in SwiftUI for iPadOS 26 with Liquid Glass controls. AVFoundation plays the formats iPadOS supports and VLCKit (libVLC) plays the rest. Videos can be sent to a Chromecast or Google TV with Google Cast.
+An iPhone and iPad video player for local files and network streams, written in SwiftUI for iOS 26 and iPadOS 26 with Liquid Glass controls. AVFoundation plays the formats the system supports and VLCKit (libVLC) plays the rest. Videos can be sent to a Chromecast or Google TV with Google Cast.
 
 ## Requirements
 
-Xcode 26 or later on a Mac, and an iPad (or the iPad simulator) running iPadOS 26 or later.
+Xcode 26 or later on a Mac, and an iPhone or iPad (or a simulator) running iOS 26 or iPadOS 26 or later.
 
 ## Run it
 
 1. Open `LiquidPlayer.xcodeproj` in Xcode.
 2. Select the **LiquidPlayer** target, open **Signing & Capabilities**, choose your Team, and change the bundle identifier if Xcode reports that it is unavailable.
-3. Pick an iPad simulator or your connected iPad and press Run.
+3. Pick an iPhone or iPad simulator, or your connected device, and press Run.
 
 ## Adding videos
 
-Videos can be imported from the Files app or from Photos with the **+** button, dragged onto the library from another app in Split View, or copied in with Finder (select the iPad in Finder, open the Files tab, and drop videos onto Liquid Player). Imported files live in the app's Documents folder, which also appears in the Files app under On My iPad.
+Videos can be imported from the Files app or from Photos with the **+** button, dragged onto the library from another app (in Split View on iPad), or copied in with Finder (select the iPhone or iPad in Finder, open the Files tab, and drop videos onto Liquid Player). Imported files live in the app's Documents folder, which also appears in the Files app under On My iPhone or On My iPad.
+
+## On iPhone
+
+The app is universal (`TARGETED_DEVICE_FAMILY = "1,2"`). On iPhone it turns to portrait and both landscapes, not upside down (`UISupportedInterfaceOrientations~iphone`). The library and the video page needed no changes: the grid falls to one column and the page's details to two by two. The player and the subtitle timing panel adapt to the width they have, not to the kind of device:
+
+- **Top bar.** `PlayerView` adds up the width its buttons need (Close, the title, every menu, Cast and AirPlay). When that is more than the controls have, as on an iPhone in portrait, the bar takes two rows: Close, the title, Cast and AirPlay on the first; Playback Speed, Subtitles, Picture in Picture and **More** on the second. More holds Picture Size, Playback Order, Chapters, Quality, Audio and Screenshot as submenus, each subtitled with its current choice ("Picture Size, Fit, Original"). The volume and brightness readout, the toasts and the subtitles at the top move down to clear the second row.
+- **Transport.** Under 556 points of width (348 without a playlist) the five buttons shrink from 60, 76 and 108 points to 44, 56 and 80, and sit closer together, with the glass container's spacing reduced so they stay separate shapes.
+- **Margins.** Under 600 points the controls and the scrubber use narrower margins.
+- **Subtitle timing.** Where a track's row of steps and Reset does not fit (an iPhone in portrait), Reset moves up beside the track's name and the steps narrow (`ViewThatFits`). Before, Reset was squeezed to nothing at the edge and could not be tapped.
+
+`testPlayerControlsFitOnTheScreen` and `testPlayerControlsFitInLandscape` check that the controls are on the screen in both orientations, that More works where the bar has two rows, and that Pause and Close respond in landscape; `testSubtitleTimingMovesTheCues` checks that the timing panel is on the screen and that Reset has room. Simulator-tool taps did not reach the player's buttons in landscape on the iPhone simulator, as with its menus (see "Not done, and not verified"), so landscape was checked through these UI tests and through screenshots they took.
 
 MP4, M4V, MOV and 3GP play with AVFoundation. MKV, AVI, WebM and other containers play with VLCKit (see below). A file neither engine can open shows "Can't Play This Video".
 
@@ -215,9 +226,9 @@ What is ready for submission:
 - **Privacy manifest.** `LiquidPlayer/PrivacyInfo.xcprivacy` covers the app's own code: no tracking, no data collected. It names two APIs with required reasons: UserDefaults (CA92.1, the settings and saved positions) and file timestamps (C617.1 and DDA9.1, the creation dates the library sorts by and shows on each card). The Google Cast SDK comes with its own manifest, which declares Device ID, Diagnostics and Product Interaction as collected, not linked to the user and not used for tracking. App Store Connect's App Privacy answers have to include those.
 - **Export compliance.** `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `NO`. The app has no encryption of its own; HTTPS streams use standard TLS (the system's, or the one built into libVLC), which Apple's export rules treat as exempt. With the key set, App Store Connect doesn't ask about encryption on each upload. Whether that answer fits is the account holder's call.
 - **Release build.** A Release archive builds and signs with the WE-Sensing team (57 MB: VLCKit about 45 MB, Google Cast about 10 MB). The DEBUG-only test hooks are not in it, and the archive carries the privacy manifest and the encryption key.
-- **Screenshots.** Three 13-inch iPad screenshots, 2752 × 2064 landscape, opaque PNG (App Store Connect refuses screenshots with an alpha channel): the library, a video page with its played shade, and the player paused with its controls showing. They are in `AppStore/Screenshots/`, which git ignores like the other media. They were taken on the iPad Pro 13-inch (M5) simulator with the status bar set to 9:41, full battery and full Wi-Fi (`xcrun simctl status_bar … override`). The videos in them are original clips generated with ffmpeg (gradients, a Mandelbrot zoom, Game of Life and similar), so they show nobody else's content.
+- **Screenshots.** Three 13-inch iPad screenshots, 2752 × 2064 landscape, and three 6.9-inch iPhone screenshots, 1320 × 2868 portrait, all opaque PNG (App Store Connect refuses screenshots with an alpha channel): the library, a video page with its played shade, and the player paused with its controls showing. They are in `AppStore/Screenshots/iPad/` and `AppStore/Screenshots/iPhone/`, which git ignores like the other media. They were taken on the iPad Pro 13-inch (M5) and iPhone 18 Pro Max simulators with the status bar set to 9:41, full battery and full Wi-Fi (`xcrun simctl status_bar … override`). The videos in them are original clips generated with ffmpeg (gradients, a Mandelbrot zoom, Game of Life and similar), so they show nobody else's content.
 
-Still to be done in App Store Connect, by the account holder: create the app record for `com.wesensing.liquidplayer`, accept the agreements, add a privacy policy URL and a support URL, answer App Privacy (see above), set the age rating, and write the description, keywords and category. Then upload the build and submit it for review.
+In App Store Connect the app record for `com.wesensing.liquidplayer` exists and build 1 (iPad only) was uploaded and tried through TestFlight. The listing text, keywords and review notes are in `AppStore/Listing.md`, and the privacy policy is `AppStore/PrivacyPolicy.md`. Build 2 adds iPhone, so the version page needs the iPhone screenshots as well; once a version with iPhone support is released, later versions cannot drop it.
 
 Open questions before shipping: the licences of VLCKit (LGPL 2.1, with some GPL plugins) and the Google Cast terms (see their sections above), and Cast has never been tried with a real receiver.
 
@@ -275,9 +286,9 @@ Open questions before shipping: the licences of VLCKit (LGPL 2.1, with some GPL 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
 - `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); the video page's details (the played percentage, container and codec names, both byte orders of a four-character code, and both engines reading a generated clip's first frame, length, codec and size); which resume setting shows a saved position; `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; how swipes are decided and how far they move; when an open control menu is replaced; track titles, channel names and language matching, applying the preferred language once per video; and both engines reading and switching audio tracks in generated files (English stereo and Japanese 5.1 AAC in MP4 and MKV, ALAC in MOV, 7.1); every subtitle file format (styles, placement, encodings, format detection, sidecar names); the subtitle controller (preferred and second languages, timing, which cues show, tracks libVLC draws); both engines listing and reading Timed Text tracks in a generated MP4, libVLC keeping the chosen track after the file ends and scaling its text; and MKV subtitle tracks written byte by byte (SubRip, ASS styles, compressed blocks, clusters of unknown size, picture tracks); stream addresses, titles and routing, HLS playlist reading and the Quality choices; every declared video and subtitle file type, and the document types; opening a video from another app (copied in, or played where it is); and both engines playing a local HLS stream (`DebugHLSServer`), AVFoundation limiting it to 180p and taking a screenshot from its frames; and casting: the types sent to a receiver, the WebVTT file, `CastMediaServer` serving a file with byte ranges and nothing else, and the hand-over to the receiver's engine and back.
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, the video page (its details, Play, and the played percentage only with Resume Where I Left Off), player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings (including the card hiding its saved position with the other two), Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the Audio menu and the Preferred Language setting, the Subtitles menu with a second language, subtitle timing, saving a screenshot to Photos, opening a network stream (a bad address, then a local HLS stream with the Quality menu), the Cast button opening Google's device list (with Google's Local Network note on the first tap after installing) and closing it without casting, the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, the video page (its details, Play, and the played percentage only with Resume Where I Left Off), player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings (including the card hiding its saved position with the other two), Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the Audio menu and the Preferred Language setting, the Subtitles menu with a second language, subtitle timing, saving a screenshot to Photos, opening a network stream (a bad address, then a local HLS stream with the Quality menu), the Cast button opening Google's device list (with Google's Local Network note on the first tap after installing) and closing it without casting, the unsupported-file error, delete from the context menu, and the player's controls fitting on the screen in portrait and landscape, with More where the top bar takes two rows.
 
-Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
+Run them from the command line (replace `<UDID>` with an iOS 26+ iPhone or iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
 ```
 xcodebuild -project LiquidPlayer.xcodeproj -scheme LiquidPlayer \
@@ -286,6 +297,8 @@ xcodebuild -project LiquidPlayer.xcodeproj -scheme LiquidPlayer \
 ```
 
 The unit tests empty the app's Documents folder and its saved resume positions in the simulator they run on.
+
+On an iPhone, the UI tests that use a top-bar menu through its own button (Picture Size, Playback Order, Chapters, Quality, Audio, Screenshot, and the Cast test, which looks for Picture Size) turn the simulator to landscape first, where the bar has one row (`useOneRowTopBar`); on an iPad they run as they are. One unit test, `backgroundKeepsTheLayerWhilePictureInPictureShows`, runs only where `AVPictureInPictureController.isPictureInPictureSupported()`: the iPad simulator, not the iPhone simulator. The suite was run on the iPad Pro 13-inch (M5) and iPhone 18 Pro Max simulators.
 
 ### DEBUG-only test hooks
 
@@ -320,6 +333,7 @@ Built but not seen working, because the simulator cannot show it (each is descri
 Known limits:
 
 - Picture Size choices (scaling, aspect ratio, zoom) apply to the open video only and are not saved.
+- On an iPhone in landscape the Picture Size menu is taller than the screen and scrolls; Reset Zoom, its last item, is below the fold until it is scrolled to.
 - Keeping the playback speed when the playlist moves to the next video is not covered by a test, for either engine.
 - libVLC reports 2 channels for 5.1 AAC in an MP4 that falls back to it.
 - Stream subtitles drawn by AVPlayer ignore the subtitle style and timing settings; VLCKit streams have no Quality menu; streams have no seek preview, no saved position and no subtitle files.

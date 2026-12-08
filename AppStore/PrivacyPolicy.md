@@ -2,24 +2,24 @@
 
 **Effective date:** December 8, 2026
 
-Liquid Player is a video player for iPad, published by WE-Sensing LLC ("we"). This policy explains what happens to your information when you use it.
+Liquid Player is a video player for iPhone and iPad, published by WE-Sensing LLC ("we"). This policy explains what happens to your information when you use it.
 
 ## In short
 
 - Liquid Player has no accounts, no ads and no tracking.
-- We do not collect, store or sell your personal information, and your videos never leave your iPad unless you send them somewhere yourself.
+- We do not collect, store or sell your personal information, and your videos never leave your device unless you send them somewhere yourself.
 - The app includes Google's Cast software, which sends Google a small amount of anonymous usage and diagnostic data. That is described below.
 
-## What stays on your iPad
+## What stays on your device
 
-Everything you put into Liquid Player stays on your iPad:
+Everything you put into Liquid Player stays on your iPhone or iPad:
 
-- **Your videos and subtitle files**, in the app's own folder (also visible in the Files app under On My iPad → Liquid Player).
+- **Your videos and subtitle files**, in the app's own folder (also visible in the Files app under On My iPhone or On My iPad → Liquid Player).
 - **Your settings**, such as skip lengths, languages and subtitle style.
 - **Where you stopped** in each video, so it can resume there.
 - **Thumbnails** made from your videos for the library.
 
-We cannot see any of this. It is not sent to us or to anyone else. Like other app data, it can be included in your iPad's backups (iCloud or computer), which Apple handles under its own privacy policy.
+We cannot see any of this. It is not sent to us or to anyone else. Like other app data, it can be included in your device's backups (iCloud or computer), which Apple handles under its own privacy policy.
 
 ## Permissions the app asks for
 
@@ -33,8 +33,8 @@ You can change either permission at any time in the Settings app.
 Liquid Player connects to the internet or your network only when you ask it to:
 
 - **Network streams.** When you open a stream address, the app connects to that server to play it. That server, which you chose, receives your connection as it would from any player (for example your IP address).
-- **Casting.** While you cast a video stored on your iPad, the app shares that one video, and its subtitles, with the Chromecast or Google TV over your local network. Sharing stops when casting ends.
-- **AirPlay** is handled by iPadOS.
+- **Casting.** While you cast a video stored on your device, the app shares that one video, and its subtitles, with the Chromecast or Google TV over your local network. Sharing stops when casting ends.
+- **AirPlay** is handled by iOS and iPadOS.
 
 ## Google Cast
 
@@ -52,7 +52,7 @@ Liquid Player is not directed at children and collects no personal information f
 
 ## Deleting your data
 
-You can delete a video in the app (touch and hold its card, then Delete). Deleting Liquid Player from your iPad removes all of its videos, settings and saved positions. We hold no copy, so there is nothing for us to delete.
+You can delete a video in the app (touch and hold its card, then Delete). Deleting Liquid Player from your device removes all of its videos, settings and saved positions. We hold no copy, so there is nothing for us to delete.
 
 ## Changes to this policy
 

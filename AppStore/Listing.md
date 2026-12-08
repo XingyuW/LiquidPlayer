@@ -17,13 +17,13 @@ Primary: **Photo & Video**. Secondary (optional): **Entertainment**.
 Can be changed at any time without a new review.
 
 ```
-Play MKV, AVI, WebM, MP4 and more on iPad, with two subtitles at once, Picture in Picture and Liquid Glass controls. No account, no ads, no tracking.
+Play MKV, AVI, WebM, MP4 and more on iPhone and iPad, with two subtitles at once, Picture in Picture and Liquid Glass controls. No account, no ads, no tracking.
 ```
 
 ## Description (4000 characters)
 
 ```
-Liquid Player is a video player made for iPad and iPadOS 26. It plays the files you bring to it, in nearly any format, behind clear Liquid Glass controls that stay out of the way of the picture.
+Liquid Player is a video player for iPhone and iPad, made for iOS 26 and iPadOS 26. It plays the files you bring to it, in nearly any format, behind clear Liquid Glass controls that stay out of the way of the picture.
 
 PLAYS YOUR FILES
 • MP4, MOV and M4V through Apple's own player, with hardware decoding and HDR
@@ -63,7 +63,7 @@ ON THE BIG SCREEN
 • Cast to Chromecast and Google TV, with subtitles
 
 PRIVATE BY DESIGN
-No account, no ads, no tracking. Your videos stay on your iPad and are never uploaded.
+No account, no ads, no tracking. Your videos stay on your iPhone or iPad and are never uploaded.
 
 Liquid Player uses libVLC from the VideoLAN project, licensed under the GNU LGPL.
 ```
@@ -97,4 +97,5 @@ Google Cast needs a Chromecast or Google TV on the same Wi-Fi network; the Local
 
 - **AirPlay and Cast** have not been tried with a real Apple TV or Chromecast (see the README). Try them from the TestFlight build first, or delete the "ON THE BIG SCREEN" section until they have been.
 - **The libVLC line** names the library and its licence. Keep it, or move it to an acknowledgements page, as part of settling the LGPL question in the README.
-- **Mac availability.** iPad apps are offered on Apple silicon Macs unless "Make this app available" is turned off under Pricing and Availability → Mac. The app has not been tried on a Mac.
+- **iPhone.** From build 2 the app runs on iPhone as well, so the version page needs iPhone screenshots too: three 6.9-inch ones (1320 × 2868, portrait) are in `AppStore/Screenshots/iPhone/`. Once a version with iPhone support is on the App Store, later versions cannot drop it.
+- **Mac availability.** iPhone and iPad apps are offered on Apple silicon Macs unless "Make this app available" is turned off under Pricing and Availability → Mac. The app has not been tried on a Mac.
