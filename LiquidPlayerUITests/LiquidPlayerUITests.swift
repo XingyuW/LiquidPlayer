@@ -15,7 +15,17 @@ final class LiquidPlayerUITests: XCTestCase {
         app = XCUIApplication()
     }
 
+    /// Tests that drive a top-bar menu through its own button (and read its
+    /// value there) need the bar in one row. An iPhone has the width for that
+    /// only in landscape; in portrait those menus are submenus of More, which
+    /// `testPlayerControlsFitOnTheScreen` covers. An iPad is left as it is.
+    private func useOneRowTopBar() {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+    }
+
     override func tearDownWithError() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
         if let run = testRun, run.failureCount > 0 {
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.lifetime = .keepAlways
@@ -63,10 +73,25 @@ final class LiquidPlayerUITests: XCTestCase {
     }
 
     private func openPlayer(from card: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        scrollClearOfSearchBar(card)
         card.tap()
         XCTAssertTrue(pagePlayButton.waitForExistence(timeout: 10), "the video's page did not open", file: file, line: line)
         pagePlayButton.tap()
         XCTAssertTrue(closeButton.waitForExistence(timeout: 10), "player did not open", file: file, line: line)
+    }
+
+    /// On an iPhone the library is one column and the search bar floats over
+    /// its bottom: a card there counts as hittable, but a tap at its centre
+    /// lands on the bar. Drag it up into the clear first. (A card wholly off
+    /// the screen is scrolled to by XCUITest itself, but may end up there too.)
+    private func scrollClearOfSearchBar(_ element: XCUIElement) {
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        var drags = 0
+        while element.exists, element.frame.midY > app.frame.maxY - 160, drags < 8 {
+            bottom.press(forDuration: 0.05, thenDragTo: top)
+            drags += 1
+        }
     }
 
     /// Closes the player, which returns to the video's page.
@@ -277,6 +302,7 @@ final class LiquidPlayerUITests: XCTestCase {
     }
 
     func testPictureSizeMenuAndPinchZoom() {
+        useOneRowTopBar()
         launch(seeded: true)
         openPlayer("Sample Alpha")
         XCTAssertTrue(pictureMenu.waitForExistence(timeout: 5))
@@ -300,12 +326,92 @@ final class LiquidPlayerUITests: XCTestCase {
         app.pinch(withScale: 3, velocity: 3)
         waitForPictureValue("Fit, 4:3, zoomed")
 
-        // Reset Zoom appears only while zoomed.
-        tap(pictureMenu) { self.app.buttons["Reset Zoom"].exists }
-        tapMenuItem(app.buttons["Reset Zoom"])
+        // Reset Zoom appears only while zoomed, as the menu's last item. On an
+        // iPhone in landscape the menu is taller than the screen and scrolls.
+        let resetZoom = app.buttons["Reset Zoom"]
+        tap(pictureMenu) { self.app.buttons["Fit"].exists }
+        let column = app.buttons["Fit"].frame.midX
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let low = origin.withOffset(CGVector(dx: column, dy: app.frame.height * 0.75))
+        let high = origin.withOffset(CGVector(dx: column, dy: app.frame.height * 0.3))
+        for _ in 0..<4 where !(resetZoom.exists && resetZoom.isHittable) {
+            low.press(forDuration: 0.05, thenDragTo: high, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        tapMenuItem(resetZoom)
         waitForPictureValue("Fit, 4:3")
         tap(pictureMenu) { self.app.buttons["Fit"].exists }
         XCTAssertFalse(app.buttons["Reset Zoom"].exists)
+    }
+
+    // MARK: Narrow screens
+
+    /// Every control is on the screen, on any device. Where the top bar's
+    /// buttons don't fit in one row (an iPhone in portrait), it takes two,
+    /// and the menus it has no room for are submenus of More.
+    func testPlayerControlsFitOnTheScreen() {
+        launch(seeded: true)
+        openPlayer("Sample Alpha")
+        pausePlayback()
+        assertControlsFitOnScreen()
+        let screen = app.frame
+
+        let more = app.buttons["More"]
+        guard more.exists else {
+            // One row: every menu is a button of its own.
+            XCTAssertTrue(pictureMenu.exists, "Picture Size missing from the one-row bar")
+            return
+        }
+        XCTAssertTrue(screen.contains(more.frame), "More at \(more.frame) is outside the screen \(screen)")
+        XCTAssertFalse(pictureMenu.exists, "Picture Size should be inside More, not a button of its own")
+
+        // Each submenu's label carries what it is set to: "Picture Size, Fit, Original".
+        let pictureItem = menuItem("Picture Size")
+        tap(more) { pictureItem.exists }
+        XCTAssertEqual(pictureItem.label, "Picture Size, Fit, Original")
+        XCTAssertTrue(menuItem("Playback Order").exists, "Playback Order missing from More")
+        XCTAssertTrue(app.buttons["Take Screenshot"].exists, "Screenshot missing from More")
+        tapMenuItem(pictureItem)
+        XCTAssertTrue(app.buttons["Fill"].waitForExistence(timeout: 5), "Picture Size submenu did not open")
+        tapMenuItem(app.buttons["Fill"])
+
+        // The choice took.
+        tap(more) { pictureItem.exists }
+        XCTAssertEqual(pictureItem.label, "Picture Size, Fill, Original")
+    }
+
+    /// The same in landscape, where an iPhone has the width for one row
+    /// but little height; Close still closes.
+    func testPlayerControlsFitInLandscape() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launch(seeded: true)
+        openPlayer("Sample Alpha")
+        pausePlayback()
+        assertControlsFitOnScreen()
+        closePlayer()
+    }
+
+    /// Close, the title, speed, subtitles, the transport row and the
+    /// scrubber all exist and lie inside the screen.
+    private func assertControlsFitOnScreen(file: StaticString = #filePath, line: UInt = #line) {
+        // The app's own frame: on iPad the first window's frame reads as zero.
+        let screen = app.frame
+        let controls: [(String, XCUIElement)] = [
+            ("Close", closeButton),
+            ("title", app.staticTexts["Player Title"]),
+            ("speed", speedMenu),
+            ("subtitles", app.buttons["Subtitles"]),
+            ("previous", app.buttons["Previous Video"]),
+            ("back", app.buttons["Back 10 Seconds"]),
+            ("play", playButton),
+            ("forward", app.buttons["Forward 10 Seconds"]),
+            ("next", app.buttons["Next Video"]),
+            ("scrubber", app.sliders.firstMatch),
+        ]
+        for (name, element) in controls {
+            XCTAssertTrue(element.waitForExistence(timeout: 5), "\(name) missing", file: file, line: line)
+            XCTAssertTrue(screen.contains(element.frame), "\(name) at \(element.frame) is outside the screen \(screen)", file: file, line: line)
+        }
     }
 
     // MARK: 8d Resume
@@ -561,6 +667,7 @@ final class LiquidPlayerUITests: XCTestCase {
     }
 
     func testPlayNextAndRepeatOneAtTheEnd() {
+        useOneRowTopBar()
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
         openPlayer("Sample Gamma")        // 30 s
@@ -627,6 +734,7 @@ final class LiquidPlayerUITests: XCTestCase {
 
     /// Sample Gamma has English stereo (the file's default) and Japanese 5.1.
     func testAudioMenuListsTracksAndSwitches() {
+        useOneRowTopBar()
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
         openPlayer("Sample Gamma")
@@ -655,6 +763,8 @@ final class LiquidPlayerUITests: XCTestCase {
             XCTAssertTrue(japanese.waitForExistence(timeout: 5), "Japanese not offered")
             tapMenuItem(japanese)
         }
+        // After Settings: in landscape an iPhone's Settings sheet is short.
+        useOneRowTopBar()
         openPlayer("Sample Gamma")
         XCTAssertTrue(audioMenu.waitForExistence(timeout: 10))
         waitForAudio("Japanese")
@@ -751,6 +861,15 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(delay.waitForExistence(timeout: 5), "timing panel did not open")
         XCTAssertEqual(delay.value as? String, "0.0 s")
 
+        // All of the panel is on the screen, an iPhone's included.
+        let screen = app.frame
+        for element in [app.buttons["Subtitles Earlier 0.5 Seconds"], delay,
+                        app.buttons["Subtitles Later 0.5 Seconds"], app.buttons["Reset Subtitles Timing"]] {
+            XCTAssertTrue(screen.contains(element.frame), "\(element.label) at \(element.frame) is outside the screen \(screen)")
+            // Squeezed for room, Reset once shrank to nothing at the edge.
+            XCTAssertGreaterThan(element.frame.width, 30, "\(element.label) is squeezed to \(element.frame.width) points")
+        }
+
         // Paused at 0:00, "English one" is timed 0–10 s: shown 1 s later, it
         // has not started yet.
         let later = app.buttons["Subtitles Later 0.5 Seconds"]
@@ -768,6 +887,7 @@ final class LiquidPlayerUITests: XCTestCase {
     }
 
     func testScreenshotIsSavedToPhotos() {
+        useOneRowTopBar()
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
         openPlayer("Sample Gamma")
@@ -796,6 +916,7 @@ final class LiquidPlayerUITests: XCTestCase {
     /// the list may be empty ("No devices available") or not, and is closed
     /// without connecting, so the video stays on this iPad.
     func testCastButtonOpensTheDeviceList() {
+        useOneRowTopBar()
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
         openPlayer("Sample Alpha")
@@ -845,6 +966,7 @@ final class LiquidPlayerUITests: XCTestCase {
     /// `-UITestServeHLS` has the app serve an HLS stream with 360p and 180p
     /// variants on 127.0.0.1:8765 (`DebugHLSServer`).
     func testNetworkStreamPlaysWithAQualityMenu() {
+        useOneRowTopBar()
         app.launchArguments = ["-UITestResetLibrary", "-UITestServeHLS"]
         app.launch()
         XCTAssertTrue(app.staticTexts["No Videos Yet"].waitForExistence(timeout: 10))
@@ -886,6 +1008,7 @@ final class LiquidPlayerUITests: XCTestCase {
     /// Sample Alpha (60 s) has the chapters Intro 0–10, Part One 10–30,
     /// Part Two 30–50 and End Credits 50–60.
     func testChaptersMenuAndSkipButtons() {
+        useOneRowTopBar()
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
         openPlayer("Sample Alpha")

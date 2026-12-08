@@ -37,9 +37,12 @@ struct PictureInPictureTests {
     }
 
     /// Picture in Picture draws from the player layer, so going to the Home
-    /// Screen must not take the player off it while it shows.
-    @Test func backgroundKeepsTheLayerWhilePictureInPictureShows() throws {
-        try #require(AVPictureInPictureController.isPictureInPictureSupported())
+    /// Screen must not take the player off it while it shows. Runs where the
+    /// system offers Picture in Picture: the iPad simulator does, the iPhone
+    /// simulator does not (iPhones themselves do).
+    @Test(.enabled(if: AVPictureInPictureController.isPictureInPictureSupported(),
+                   "Picture in Picture is not supported on this device"))
+    func backgroundKeepsTheLayerWhilePictureInPictureShows() throws {
         let engine = AVFoundationEngine()
         let view = try #require(engine.makeVideoView() as? PlayerLayerView)
         let pictureInPicture = try #require(engine.pictureInPicture)
