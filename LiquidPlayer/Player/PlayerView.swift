@@ -35,6 +35,24 @@ struct PlayerView: View {
     @AppStorage(PlayerSettings.shuffleKey) private var storedShuffle = false
     @AppStorage(PlayerSettings.autoSkipIntroKey) private var autoSkipIntro = false
     @AppStorage(PlayerSettings.autoSkipCreditsKey) private var autoSkipCredits = false
+    @AppStorage(PlayerSettings.swipeSeekKey) private var swipeSeek = true
+    @AppStorage(PlayerSettings.swipeBrightnessKey) private var swipeBrightness = true
+    @AppStorage(PlayerSettings.swipeVolumeKey) private var swipeVolume = true
+    @AppStorage(PlayerSettings.doubleTapSkipKey) private var doubleTapSkip = true
+
+    /// The control the current one-finger swipe drives, and its value when
+    /// the swipe began.
+    private struct ActiveSwipe {
+        let control: SwipeControl
+        let startValue: Double
+    }
+    @State private var activeSwipe: ActiveSwipe?
+    @State private var hud: GestureHUD?
+    @State private var hudHideTask: Task<Void, Never>?
+    @State private var systemVolume = SystemVolume()
+    /// Where the slider sits inside the scrubber, for the seek preview.
+    @State private var sliderFrame: CGRect = .zero
+    @State private var previewSize: CGSize = .zero
 
     private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -57,9 +75,28 @@ struct PlayerView: View {
             Color.clear
                 .contentShape(.rect)
                 .ignoresSafeArea()
+                // The double tap is attached first so that it wins; while it
+                // is turned off the single tap no longer waits for a second.
+                .gesture(SpatialTapGesture(count: 2).onEnded { doubleTapped(at: $0.location) },
+                         including: doubleTapSkip ? .all : .subviews)
                 .onTapGesture { toggleControls() }
                 .gesture(MagnifyGesture().onChanged(pinchChanged).onEnded { _ in gestureEnded() })
                 .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged(panChanged).onEnded { _ in gestureEnded() })
+
+            if swipeVolume {
+                // Volume swipes set the system volume through this.
+                SystemVolumeHost(volume: systemVolume)
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+            }
+
+            if let hud {
+                GestureHUDView(hud: hud)
+                    .allowsHitTesting(false)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 120)
+                    .transition(.opacity)
+            }
 
             if isPinching {
                 Text("\(zoom.scale, format: .number.precision(.fractionLength(1)))×")
@@ -100,9 +137,18 @@ struct PlayerView: View {
             if storedShuffle { queue.setShuffled(true) }
             startController()
             scheduleHide()
+            // The hidden volume view also hides the system's own volume
+            // indicator, so the player shows its own for the volume buttons.
+            if swipeVolume {
+                systemVolume.observe { level in
+                    if activeSwipe == nil { flash(.volume(level)) }
+                }
+            }
         }
         .onDisappear {
             hideTask?.cancel()
+            hudHideTask?.cancel()
+            systemVolume.stopObserving()
             nowPlaying?.end()
             nowPlaying = nil
             saveProgress()
@@ -487,6 +533,8 @@ struct PlayerView: View {
     }
 
     private func pinchChanged(_ value: MagnifyGesture.Value) {
+        // The first finger of a pinch may already have started a swipe.
+        cancelSwipe()
         let start = zoomAtGestureStart ?? zoom
         zoomAtGestureStart = start
         let scale = VideoZoom.clampedScale(start.scale * value.magnification)
@@ -495,7 +543,10 @@ struct PlayerView: View {
     }
 
     private func panChanged(_ value: DragGesture.Value) {
-        guard zoom.isZoomed else { return }
+        guard zoom.isZoomed else {
+            swipeChanged(value)
+            return
+        }
         let start = zoomAtGestureStart ?? zoom
         zoomAtGestureStart = start
         let proposed = CGSize(width: start.offset.width + value.translation.width,
@@ -505,12 +556,129 @@ struct PlayerView: View {
 
     private func gestureEnded() {
         zoomAtGestureStart = nil
+        endSwipe()
         // A pinch that ends just above 1× snaps back to the whole picture.
         if zoom.scale < 1.05 {
             withAnimation(.smooth) { zoom = VideoZoom() }
         }
         withAnimation(.smooth(duration: 0.4)) { isPinching = false }
     }
+
+    // MARK: Swipes and double taps
+
+    private var enabledSwipes: Set<SwipeControl> {
+        var controls = PlayerSettings.swipeControls(seek: swipeSeek, brightness: swipeBrightness, volume: swipeVolume)
+        if controller.duration <= 0 || controller.errorMessage != nil { controls.remove(.seek) }
+        return controls
+    }
+
+    private func swipeChanged(_ value: DragGesture.Value) {
+        guard !isPinching else { return }
+        if activeSwipe == nil {
+            guard let control = SwipeControl.decide(start: value.startLocation, translation: value.translation,
+                                                    in: screenSize, enabled: enabledSwipes) else { return }
+            switch control {
+            case .seek:
+                activeSwipe = ActiveSwipe(control: control, startValue: controller.currentTime)
+                // The scrubber and its preview show where the swipe lands.
+                hideTask?.cancel()
+                reveal()
+                controller.beginScrubbing()
+            case .brightness:
+                activeSwipe = ActiveSwipe(control: control, startValue: ScreenBrightness.level)
+            case .volume:
+                activeSwipe = ActiveSwipe(control: control, startValue: systemVolume.level)
+            }
+        }
+        guard let swipe = activeSwipe else { return }
+        switch swipe.control {
+        case .seek:
+            let target = SwipeControl.seekTarget(startTime: swipe.startValue, translation: value.translation.width,
+                                                 width: screenSize.width, duration: controller.duration)
+            controller.scrub(to: target)
+            show(.seek(to: target, from: swipe.startValue))
+        case .brightness:
+            let level = SwipeControl.level(startLevel: swipe.startValue, translation: value.translation.height,
+                                           height: screenSize.height)
+            ScreenBrightness.level = level
+            show(.brightness(level))
+        case .volume:
+            let level = SwipeControl.level(startLevel: swipe.startValue, translation: value.translation.height,
+                                           height: screenSize.height)
+            systemVolume.set(level)
+            show(.volume(level))
+        }
+    }
+
+    private func endSwipe() {
+        guard let swipe = activeSwipe else { return }
+        activeSwipe = nil
+        if swipe.control == .seek {
+            controller.endScrubbing()
+            scheduleHide()
+        }
+        hideHUD()
+    }
+
+    /// Puts things back as they were before the swipe.
+    private func cancelSwipe() {
+        guard let swipe = activeSwipe else { return }
+        activeSwipe = nil
+        switch swipe.control {
+        case .seek:
+            controller.scrub(to: swipe.startValue)
+            controller.endScrubbing()
+            scheduleHide()
+        case .brightness:
+            ScreenBrightness.level = swipe.startValue
+        case .volume:
+            systemVolume.set(swipe.startValue)
+        }
+        hudHideTask?.cancel()
+        hud = nil
+    }
+
+    /// The left third skips back, the right third forward, the middle plays
+    /// or pauses.
+    private func doubleTapped(at location: CGPoint) {
+        guard controller.errorMessage == nil, screenSize.width > 0 else { return }
+        let third = screenSize.width / 3
+        if location.x < third {
+            controller.skip(by: -Double(skipBackward))
+            flash(.skip(seconds: skipBackward, forward: false))
+        } else if location.x > third * 2 {
+            controller.skip(by: Double(skipForward))
+            flash(.skip(seconds: skipForward, forward: true))
+        } else {
+            controller.togglePlay()
+        }
+    }
+
+    private func show(_ newHUD: GestureHUD) {
+        hudHideTask?.cancel()
+        if hud == nil {
+            withAnimation(.smooth(duration: 0.2)) { hud = newHUD }
+        } else {
+            hud = newHUD
+        }
+    }
+
+    /// Shows `hud` for a moment.
+    private func flash(_ newHUD: GestureHUD) {
+        show(newHUD)
+        hideHUD()
+    }
+
+    private func hideHUD() {
+        hudHideTask?.cancel()
+        hudHideTask = Task {
+            try? await Task.sleep(for: .seconds(0.8))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.4)) { hud = nil }
+        }
+    }
+
+    // MARK: Transport
 
     private var transport: some View {
         GlassEffectContainer(spacing: 40) {
@@ -602,6 +770,9 @@ struct PlayerView: View {
                 }
             )
             .disabled(controller.duration <= 0)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.scrubberSpace)) } action: { frame in
+                sliderFrame = frame
+            }
 
             Text("-" + formatTime(max(controller.duration - controller.currentTime, 0)))
                 .frame(minWidth: 56, alignment: .trailing)
@@ -610,7 +781,58 @@ struct PlayerView: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
         .glassEffect(.regular, in: .capsule)
+        .overlay(alignment: .topLeading) {
+            if controller.isScrubbing {
+                seekPreview
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { previewSize = $0 }
+                    // Centred over the slider's thumb, just above the capsule.
+                    .offset(x: thumbX - previewSize.width / 2, y: -previewSize.height - 12)
+                    .transition(.opacity)
+            }
+        }
+        .coordinateSpace(.named(Self.scrubberSpace))
         .frame(maxWidth: 960)
+    }
+
+    private static let scrubberSpace = "Scrubber"
+
+    /// Where the slider's thumb is, in the scrubber's coordinates.
+    private var thumbX: CGFloat {
+        let fraction = controller.duration > 0 ? min(max(controller.currentTime / controller.duration, 0), 1) : 0
+        // The thumb's centre stops short of the track's ends by about half its width.
+        let inset: CGFloat = 12
+        return sliderFrame.minX + inset + (sliderFrame.width - inset * 2) * fraction
+    }
+
+    /// The frame at the place the slider or a swipe is about to seek to.
+    private var seekPreview: some View {
+        VStack(spacing: 6) {
+            Group {
+                if let image = controller.preview.image {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } else {
+                    // Until the first frame arrives, or when the engine has none.
+                    Color.black
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .overlay { ProgressView().opacity(controller.preview.isLoading ? 1 : 0) }
+                }
+            }
+            .frame(width: 240)
+            .clipShape(.rect(cornerRadius: 12))
+
+            Text(formatTime(controller.currentTime))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+        }
+        .padding(8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .fixedSize()
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Seek Preview")
+        .accessibilityValue(controller.preview.image == nil ? "No frame" : formatTime(controller.preview.imageTime ?? 0))
+        .accessibilityIdentifier("Seek Preview")
     }
 
     // MARK: Auto hide

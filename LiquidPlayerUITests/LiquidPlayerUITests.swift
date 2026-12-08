@@ -523,6 +523,65 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Skip Intro"].exists)
     }
 
+    // MARK: Gestures
+
+    /// Waits for the elapsed time to land in `range`: a swipe's length is
+    /// not exact to the second.
+    private func waitForElapsed(in range: ClosedRange<Int>, timeout: TimeInterval = 5,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let value = elapsedSeconds(), range.contains(value) { return }
+            usleep(100_000)
+        }
+        XCTFail("elapsed label is \(elapsedLabel() ?? "missing"), expected \(range)", file: file, line: line)
+    }
+
+    /// Above the centred play button, clear of every control.
+    private func videoPoint(x: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.38))
+    }
+
+    private func swipeAcrossHalfTheScreen() {
+        videoPoint(x: 0.25).press(forDuration: 0.05, thenDragTo: videoPoint(x: 0.75))
+    }
+
+    func testSwipeSeeksAndDoubleTapsSkipUnlessTurnedOff() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        waitForElapsed(0)
+
+        // Sample Alpha is 60 s, so the whole width is 60 s and half is 30.
+        swipeAcrossHalfTheScreen()
+        waitForElapsed(in: 27...33)
+        let afterSwipe = try! XCTUnwrap(elapsedSeconds())
+
+        videoPoint(x: 0.85).doubleTap()
+        waitForElapsed(afterSwipe + 10)
+        videoPoint(x: 0.15).doubleTap()
+        waitForElapsed(afterSwipe)
+
+        closeButton.tap()
+        inSettings {
+            for name in ["Swipe Sideways to Seek", "Double-Tap the Sides to Skip"] {
+                let toggle = settingsRow(app.switches[name])
+                toggle.switches.firstMatch.tap()
+                XCTAssertEqual(toggle.value as? String, "0", "\(name) is still on")
+            }
+        }
+
+        // Turned off, neither moves the video, which reopens where it was.
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        waitForElapsed(afterSwipe, timeout: 10)
+        swipeAcrossHalfTheScreen()
+        videoPoint(x: 0.85).doubleTap()
+        sleep(1)
+        XCTAssertEqual(elapsedSeconds(), afterSwipe)
+    }
+
     // MARK: 8e Unsupported file
 
     func testUnsupportedFileShowsErrorWithoutCrashing() {
