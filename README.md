@@ -27,6 +27,8 @@ The gear button in the library opens Settings (`Settings/SettingsView.swift`, st
 - **Skip Back** and **Skip Forward**: 5, 10, 15, 30, 45, 60, 75 or 90 s each (default 10). The player's skip buttons show the length, and the arrow keys and the Lock Screen's skip commands use it.
 - **Videos You Have Started**: Resume Where I Left Off (the default), Always Start from the Beginning, or Ask Each Time, which offers "Resume from m:ss" or "Start from the Beginning" when a started video is opened. Positions are saved whatever the choice, so switching back still finds your place.
 
+- **Play Next Video Automatically** (off by default): when a video ends, open the next one in the playlist.
+
 The resume position is saved when the player closes and also when the app goes to the background, so a video left in the background keeps its place if the system ends the app.
 
 ## Picture size and zoom
@@ -55,6 +57,18 @@ The Picture in Picture button (between Picture Size and AirPlay) moves the video
 - VLCKit: the view libVLC draws into (`VLCVideoView`) conforms to `VLCPictureInPictureDrawable`, so libVLC draws through a layer Picture in Picture can take over and hands back a controller to start and stop it. The window's play, pause and skip buttons drive libVLC directly.
 
 Checked on the simulator with both engines: started from the button and by going Home, still playing on the Home Screen, and stopped from the button with the picture back in the player. The system window's own restore button did not respond to simulated taps, so restoring from it has not been checked.
+
+## Playlist, repeat and shuffle
+
+Opening a video makes the library's order, or the search results if you searched, its playlist. With more than one video the player shows **Previous Video** and **Next Video** around the skip buttons (also Command-Left and Command-Right, and the Lock Screen's track buttons). Previous in the first 3 seconds opens the previous video; later it goes back to the start of this one.
+
+The **Playback Order** menu in the top bar has Repeat Off, All or One, Shuffle, and Play Next Automatically; all three are remembered. When a video ends:
+
+- Repeat One plays it again.
+- Play Next Automatically or Repeat All opens the next video; Repeat All goes round from the last to the first.
+- Otherwise the player stops at the end.
+
+Shuffle keeps the current video and plays the rest in a random order; turning it off goes back to the library order from the same video. Changing video saves the old one's place, opens the new one at its saved place when the resume setting is Resume Where I Left Off (from the start otherwise), and keeps the playback speed. The playlist logic is `Player/PlaybackQueue.swift`.
 
 ## Playback engines
 
@@ -92,6 +106,7 @@ Known differences from the AVFoundation engine:
 | `Player/PlayerController.swift` | Player state and rules (resume, skip, scrubbing, fallback) |
 | `Player/PlayerView.swift` | Full screen player with glass controls, pinch zoom and pan |
 | `Player/VideoFraming.swift` | Scaling, forced aspect ratio and zoom geometry |
+| `Player/PlaybackQueue.swift` | The playlist: Previous and Next, Repeat, Shuffle and what happens at the end |
 | `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing |
 | `Settings/PlayerSettings.swift` | Setting keys, skip lengths, resume behaviour and the start decision |
 | `Settings/SettingsView.swift` | The Settings screen |
@@ -109,8 +124,8 @@ Known differences from the AVFoundation engine:
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); and how each engine is told to draw Fit, Fill and Stretch.
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice).
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
@@ -136,4 +151,4 @@ To check that Release is unaffected, build with `-configuration Release` and con
 
 ## Keyboard (with a hardware keyboard)
 
-Space plays or pauses, the left and right arrows skip 10 seconds, and Escape closes the player.
+Space plays or pauses, the left and right arrows skip back and forward (10 seconds unless changed in Settings), Command-Left and Command-Right go to the previous and next video, and Escape closes the player.
