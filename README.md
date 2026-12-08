@@ -1,6 +1,6 @@
 # Liquid Player
 
-A minimal iPad video player for local files, written in SwiftUI for iPadOS 26 with Liquid Glass controls.
+An iPad video player for local files and network streams, written in SwiftUI for iPadOS 26 with Liquid Glass controls. AVFoundation plays the formats iPadOS supports and VLCKit (libVLC) plays the rest.
 
 ## Requirements
 
@@ -252,6 +252,32 @@ The unit tests empty the app's Documents folder and its saved resume positions i
 | `-UITestServeHLS` | Serves a 12 s HLS stream at `http://127.0.0.1:8765/master.m3u8` with `DebugHLSServer`: two variants (640×360 at 900 kbps and 320×180 at 250 kbps) in 2 s fragmented MP4 segments, written with AVAssetWriter and served with Network.framework, so nothing is installed. |
 
 To check that Release is unaffected, build with `-configuration Release` and confirm that `strings` on the app binary finds no `UITest` text.
+
+## Not done, and not verified
+
+Not done:
+
+- **Google Cast** needs Google's Cast SDK added to the project, which is a new dependency to install.
+- **OpenSubtitles** search needs an API key from opensubtitles.com.
+
+Built but not seen working, because the simulator cannot show it (each is described in its section above):
+
+- AirPlay video and external displays (HDMI, USB-C), and the "Playing on Another Screen" state.
+- The Lock Screen and Control Center Now Playing controls (only the published information is tested).
+- Restoring from the Picture in Picture window's own button.
+- Hardware decoding, HDR and Dolby Vision, multichannel output and Spatial Audio.
+- The system volume and screen brightness swipes on a real device.
+- Picture-based subtitles drawn by libVLC (PGS, VobSub, DVB, XSUB): no sample file, and libVLC may not draw them on hardware-decoded video.
+- Opening a video from Files or another app (Open In): the library side is unit tested, the system hand-off is not.
+
+Known limits:
+
+- Picture Size choices (scaling, aspect ratio, zoom) apply to the open video only and are not saved.
+- Keeping the playback speed when the playlist moves to the next video is not covered by a test, for either engine.
+- libVLC reports 2 channels for 5.1 AAC in an MP4 that falls back to it.
+- Stream subtitles drawn by AVPlayer ignore the subtitle style and timing settings; VLCKit streams have no Quality menu; streams have no seek preview, no saved position and no subtitle files.
+- The player's menu buttons opened reliably from XCUITest taps, but not from taps sent by the simulator tool used for hand checks (on local files as well as streams), so hand checks of menus were done through the UI tests.
+- `LiquidPlayer.xcodeproj/project.pbxproj` may show a diff after Xcode opens the project: Xcode re-sorts its sections, with no change in content.
 
 ## Keyboard (with a hardware keyboard)
 
