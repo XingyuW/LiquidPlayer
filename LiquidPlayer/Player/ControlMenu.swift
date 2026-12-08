@@ -21,20 +21,27 @@ struct ControlMenu: UIViewRepresentable {
         let button = Button()
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = accessibilityLabel
+        button.menu = button.menuBuiltWhenOpened()
         return button
     }
 
     func updateUIView(_ button: Button, context: Context) {
-        // The player redraws several times a second while it plays. Setting
-        // the menu of a button whose menu is open replaces the visible menu,
-        // with an animation, so an open menu is replaced only when what it
-        // shows has changed: otherwise it would never sit still, and a tap
-        // could land on a menu that is being swapped out.
-        let children = items()
-        let signature = Self.signature(of: children)
-        if !button.isShowingMenu || signature != button.menuSignature {
-            button.menu = UIMenu(children: children)
-            button.menuSignature = signature
+        // The player redraws several times a second while it plays. A closed
+        // menu is never replaced: replacing it between a tap and the menu
+        // appearing cancelled the menu, so on a stream that redraws often no
+        // menu opened at all. Its items are built from the newest state as it
+        // opens instead. Setting the menu of a button whose menu is open
+        // replaces the visible menu, with an animation, so an open menu is
+        // replaced only when what it shows has changed: otherwise it would
+        // never sit still.
+        button.makeItems = items
+        if button.isShowingMenu {
+            let children = items()
+            let signature = Self.signature(of: children)
+            if signature != button.menuSignature {
+                button.menu = UIMenu(children: children)
+                button.menuSignature = signature
+            }
         }
         button.accessibilityValue = accessibilityValue
         button.isUserInteractionEnabled = isEnabled
@@ -67,8 +74,20 @@ struct ControlMenu: UIViewRepresentable {
     final class Button: UIButton {
         var onOpen: (() -> Void)?
         var onClose: (() -> Void)?
+        /// The newest items, read each time the menu opens.
+        var makeItems: () -> [UIMenuElement] = { [] }
         fileprivate(set) var isShowingMenu = false
         fileprivate var menuSignature = ""
+
+        /// A menu whose items are built as it opens, from the newest state.
+        func menuBuiltWhenOpened() -> UIMenu {
+            UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+                guard let self else { return completion([]) }
+                let children = self.makeItems()
+                self.menuSignature = ControlMenu.signature(of: children)
+                completion(children)
+            }])
+        }
 
         override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                              willDisplayMenuFor configuration: UIContextMenuConfiguration,
@@ -84,6 +103,13 @@ struct ControlMenu: UIViewRepresentable {
             super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
             isShowingMenu = false
             onClose?()
+            // An open menu may have been replaced by one built for that
+            // moment; the next opening builds its items afresh.
+            let reset = { [weak self] in
+                guard let self, !self.isShowingMenu else { return }
+                self.menu = self.menuBuiltWhenOpened()
+            }
+            if let animator { animator.addCompletion(reset) } else { reset() }
         }
     }
 }
