@@ -20,6 +20,9 @@ struct PlayerView: View {
     @State private var zoomAtGestureStart: VideoZoom?
     @State private var isPinching = false
     @State private var screenSize: CGSize = .zero
+    /// The screen's safe area insets, for laying out the controls in the
+    /// space they have (an iPhone in portrait has far less than an iPad).
+    @State private var safeInsets = EdgeInsets()
     @State private var hideTask: Task<Void, Never>?
     /// While a menu is open, and for a moment after: the tap that dismisses
     /// a menu also reaches the video, and must not hide the controls.
@@ -92,6 +95,7 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeInsets = $0 }
 
             videoLayer
                 .ignoresSafeArea()
@@ -121,7 +125,7 @@ struct PlayerView: View {
                 GestureHUDView(hud: hud)
                     .allowsHitTesting(false)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 120)
+                    .padding(.top, 120 + topBarExtraHeight)
                     .transition(.opacity)
             }
 
@@ -147,6 +151,10 @@ struct PlayerView: View {
             // `allowsHitTesting(false)` around the UIKit menu and AirPlay
             // buttons leaves them dead after it is turned back on.
             controls
+                // The space offered, never the controls' own width: controls
+                // too wide for the screen (before it has been measured) would
+                // otherwise widen the whole player, and the measurement with it.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .opacity(showControls ? 1 : 0)
 
             if controller.isPlayingExternally {
@@ -168,7 +176,8 @@ struct PlayerView: View {
                 GeometryReader { proxy in
                     SubtitleLayer(primary: controller.subtitles.primaryCues, secondary: controller.subtitles.secondaryCues,
                                   style: subtitleStyle, size: proxy.size,
-                                  bottomInset: showControls ? 90 : 0, topInset: showControls ? 70 : 0)
+                                  bottomInset: showControls ? subtitleInsets.bottom : 0,
+                                  topInset: showControls ? subtitleInsets.top : 0)
                         .animation(.smooth(duration: 0.3), value: showControls)
                 }
                 .ignoresSafeArea()
@@ -200,7 +209,7 @@ struct PlayerView: View {
                     .glassEffect(.regular, in: .capsule)
                     .accessibilityIdentifier("Toast")
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 90)
+                    .padding(.top, 90 + topBarExtraHeight)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -410,7 +419,7 @@ struct PlayerView: View {
             scrubber
                 .allowsHitTesting(showControls)
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, sideMargin)
         .padding(.vertical, 20)
         .background {
             // Scrims behind the top bar and the scrubber. Glass lets bright
@@ -434,83 +443,213 @@ struct PlayerView: View {
         }
     }
 
+    // MARK: Layout for the space available
+
+    /// The width the safe area leaves, 0 until it has been measured.
+    private var safeWidth: CGFloat {
+        max(screenSize.width - safeInsets.leading - safeInsets.trailing, 0)
+    }
+
+    /// An iPhone in portrait, or a narrow iPad window.
+    private var isNarrow: Bool { safeWidth > 0 && safeWidth < 600 }
+
+    private var sideMargin: CGFloat { isNarrow ? 16 : 28 }
+
+    /// The width the controls are laid out in.
+    private var controlsWidth: CGFloat { safeWidth - sideMargin * 2 }
+
+    /// The top bar in one row: the close button, at least a short title,
+    /// and every button. The Cast button is always counted, even while
+    /// Google hides it, so the bar doesn't switch back and forth as it
+    /// comes and goes.
+    private var fullTopBarWidth: CGFloat {
+        let button: CGFloat = 50 + 14
+        let title: CGFloat = 140 + 14
+        let speed: CGFloat = 80 + 14
+        let others = CGFloat(barItems.count - 1) * button
+        let airPlay = controller.isCasting ? 0 : button
+        return button + title + speed + others + button + airPlay
+    }
+
+    /// Two rows when one doesn't fit: close, title, Cast and AirPlay on
+    /// top; speed, subtitles, Picture in Picture and More below.
+    private var isTopBarCompact: Bool { safeWidth > 0 && controlsWidth < fullTopBarWidth }
+
+    /// The second row's height and spacing, which the toast, the gesture
+    /// display and the top subtitles move down by.
+    private var topBarExtraHeight: CGFloat { isTopBarCompact ? 50 + 12 : 0 }
+
+    /// Smaller transport buttons when the full row doesn't fit.
+    private var isTransportCompact: Bool {
+        safeWidth > 0 && controlsWidth < (hasPlaylist ? 556 : 348)
+    }
+
+    /// How far subtitles stay from the screen's edges while the controls
+    /// show. The fixed values suit an iPad; narrow screens and the two-row
+    /// bar work them out from the safe area and the bars' heights.
+    private var subtitleInsets: (top: CGFloat, bottom: CGFloat) {
+        guard isNarrow || isTopBarCompact else { return (70, 90) }
+        let top = safeInsets.top + 20 + 50 + topBarExtraHeight + 8
+        let bottom = safeInsets.bottom + 20 + 52 + 8
+        return (top, bottom)
+    }
+
+    // MARK: Top bar
+
+    /// The top bar's menus and buttons, in order, besides close, Cast and
+    /// AirPlay.
+    private enum BarItem: Hashable {
+        case speed, picture, playbackOrder, chapters, quality, tracks, subtitles, screenshot, pictureInPicture
+    }
+
+    private var barItems: [BarItem] {
+        var items: [BarItem] = [.speed]
+        if !controller.isCasting { items.append(.picture) }
+        items.append(.playbackOrder)
+        if !controller.chapters.isEmpty { items.append(.chapters) }
+        // The picture, its tracks and Picture in Picture belong to this
+        // device's engine, so they go while casting.
+        if !controller.qualities.isEmpty, !controller.isCasting { items.append(.quality) }
+        if !controller.audioTracks.isEmpty || controller.videoTracks.count > 1, !controller.isCasting {
+            items.append(.tracks)
+        }
+        items.append(.subtitles)
+        if !controller.isCasting { items.append(.screenshot) }
+        if controller.canPictureInPicture || controller.isPictureInPictureActive, !controller.isCasting {
+            items.append(.pictureInPicture)
+        }
+        return items
+    }
+
+    /// The buttons the two-row bar keeps; the rest go in its More menu.
+    private static let compactBarItems: Set<BarItem> = [.speed, .subtitles, .pictureInPicture]
+
+    private var moreItems: [BarItem] { barItems.filter { !Self.compactBarItems.contains($0) } }
+
+    @ViewBuilder
+    private func barItem(_ item: BarItem) -> some View {
+        switch item {
+        case .speed: speedMenu
+        case .picture: pictureMenu
+        case .playbackOrder: playbackOrderMenu
+        case .chapters: chaptersMenu
+        case .quality: qualityMenu
+        case .tracks: tracksMenu
+        case .subtitles: subtitlesMenu
+        case .screenshot: screenshotMenu
+        case .pictureInPicture: pictureInPictureButton
+        }
+    }
+
+    @ViewBuilder
     private var topBar: some View {
-        HStack(spacing: 14) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.title3.weight(.semibold))
-                    .frame(width: 50, height: 50)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .keyboardShortcut(.cancelAction)
-            .allowsHitTesting(showControls)
-
-            Text(video.title)
-                .font(.headline)
-                .lineLimit(1)
-                // The library's cards stay in the accessibility tree behind
-                // the player, so tests find the title by this.
-                .accessibilityIdentifier("Player Title")
-                .padding(.horizontal, 20)
-                .frame(height: 50)
-                .glassEffect(.regular, in: .capsule)
-                .allowsHitTesting(showControls)
-
-            Spacer(minLength: 0)
-
-            GlassEffectContainer(spacing: 14) {
+        if isTopBarCompact {
+            VStack(alignment: .trailing, spacing: 12) {
                 HStack(spacing: 14) {
-                    speedMenu
-
-                    if !controller.isCasting {
-                        pictureMenu
+                    closeButton
+                    titleLabel
+                    Spacer(minLength: 0)
+                    GlassEffectContainer(spacing: 14) {
+                        HStack(spacing: 14) { castAndAirPlay }
                     }
-
-                    playbackOrderMenu
-
-                    if !controller.chapters.isEmpty {
-                        chaptersMenu
-                    }
-
-                    // The picture, its tracks and Picture in Picture belong to
-                    // this iPad's engine, so they go while casting.
-                    if !controller.qualities.isEmpty, !controller.isCasting {
-                        qualityMenu
-                    }
-
-                    if !controller.audioTracks.isEmpty || controller.videoTracks.count > 1, !controller.isCasting {
-                        tracksMenu
-                    }
-
-                    subtitlesMenu
-
-                    if !controller.isCasting {
-                        screenshotMenu
-                    }
-
-                    if controller.canPictureInPicture || controller.isPictureInPictureActive, !controller.isCasting {
-                        pictureInPictureButton
-                    }
-
-                    // Kept in the bar while Google hides it, at no width and
-                    // with the bar's spacing taken back, so it can show again.
-                    CastButton(isEnabled: showControls, isShown: $isCastButtonShown)
-                        .frame(width: isCastButtonShown ? 50 : 0, height: 50)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .opacity(isCastButtonShown ? 1 : 0)
-                        .padding(.leading, isCastButtonShown ? 0 : -14)
-
-                    if !controller.isCasting {
-                        AirPlayButton(isEnabled: showControls)
-                            .frame(width: 50, height: 50)
-                            .glassEffect(.regular.interactive(), in: .circle)
+                }
+                GlassEffectContainer(spacing: 14) {
+                    HStack(spacing: 14) {
+                        ForEach(barItems.filter(Self.compactBarItems.contains), id: \.self) { barItem($0) }
+                        if !moreItems.isEmpty { moreMenu }
                     }
                 }
             }
+        } else {
+            HStack(spacing: 14) {
+                closeButton
+                titleLabel
+                Spacer(minLength: 0)
+                GlassEffectContainer(spacing: 14) {
+                    HStack(spacing: 14) {
+                        ForEach(barItems, id: \.self) { barItem($0) }
+                        castAndAirPlay
+                    }
+                }
+            }
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.title3.weight(.semibold))
+                .frame(width: 50, height: 50)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .keyboardShortcut(.cancelAction)
+        .allowsHitTesting(showControls)
+    }
+
+    private var titleLabel: some View {
+        Text(video.title)
+            .font(.headline)
+            .lineLimit(1)
+            // The library's cards stay in the accessibility tree behind
+            // the player, so tests find the title by this.
+            .accessibilityIdentifier("Player Title")
+            .padding(.horizontal, 20)
+            .frame(height: 50)
+            .glassEffect(.regular, in: .capsule)
+            .allowsHitTesting(showControls)
+    }
+
+    @ViewBuilder
+    private var castAndAirPlay: some View {
+        // Kept in the bar while Google hides it, at no width and with the
+        // bar's spacing taken back, so it can show again.
+        CastButton(isEnabled: showControls, isShown: $isCastButtonShown)
+            .frame(width: isCastButtonShown ? 50 : 0, height: 50)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .opacity(isCastButtonShown ? 1 : 0)
+            .padding(.leading, isCastButtonShown ? 0 : -14)
+
+        if !controller.isCasting {
+            AirPlayButton(isEnabled: showControls)
+                .frame(width: 50, height: 50)
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+    }
+
+    /// The two-row bar's menu for the buttons it has no room for: each
+    /// one's menu as a submenu, with what it is set to underneath.
+    private var moreMenu: some View {
+        Image(systemName: "ellipsis")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "More", isEnabled: showControls,
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    moreItems.compactMap(moreSubmenu)
+                }
+            }
+    }
+
+    private func moreSubmenu(_ item: BarItem) -> UIMenuElement? {
+        func submenu(_ title: String, _ value: String?, _ symbol: String, _ children: [UIMenuElement]) -> UIMenu {
+            UIMenu(title: title, subtitle: value, image: UIImage(systemName: symbol), children: children)
+        }
+        switch item {
+        case .picture: return submenu("Picture Size", pictureValue, "aspectratio", pictureMenuItems)
+        case .playbackOrder: return submenu("Playback Order", playbackOrderValue, playbackOrderSymbol, playbackOrderItems)
+        case .chapters: return submenu("Chapters", chapterValue, "list.bullet.rectangle", chapterItems)
+        case .quality: return submenu("Quality", qualityValue, "dial.medium", qualityItems)
+        case .tracks: return submenu("Audio", audioValue, "speaker.wave.2", trackItems)
+        case .screenshot: return UIMenu(title: "", options: .displayInline, children: screenshotItems)
+        case .speed, .subtitles, .pictureInPicture: return nil
         }
     }
 
@@ -563,12 +702,15 @@ struct PlayerView: View {
             .allowsHitTesting(showControls)
             .overlay {
                 ControlMenu(accessibilityLabel: "Picture Size", isEnabled: showControls,
-                            accessibilityValue: "\(framing.scaling.rawValue), \(framing.aspectRatio.rawValue)"
-                                + (zoom.isZoomed ? ", zoomed" : ""),
+                            accessibilityValue: pictureValue,
                             onOpen: menuOpened, onClose: menuClosed) {
                     pictureMenuItems
                 }
             }
+    }
+
+    private var pictureValue: String {
+        "\(framing.scaling.rawValue), \(framing.aspectRatio.rawValue)" + (zoom.isZoomed ? ", zoomed" : "")
     }
 
     private var pictureMenuItems: [UIMenuElement] {
@@ -612,12 +754,15 @@ struct PlayerView: View {
             .allowsHitTesting(showControls)
             .overlay {
                 ControlMenu(accessibilityLabel: "Playback Order", isEnabled: showControls,
-                            accessibilityValue: "Repeat \(queue.repeatMode.title), Shuffle \(queue.isShuffled ? "On" : "Off"), "
-                                + "Play Next \(playNext ? "On" : "Off")",
+                            accessibilityValue: playbackOrderValue,
                             onOpen: menuOpened, onClose: menuClosed) {
                     playbackOrderItems
                 }
             }
+    }
+
+    private var playbackOrderValue: String {
+        "Repeat \(queue.repeatMode.title), Shuffle \(queue.isShuffled ? "On" : "Off"), Play Next \(playNext ? "On" : "Off")"
     }
 
     private var playbackOrderItems: [UIMenuElement] {
@@ -634,8 +779,7 @@ struct PlayerView: View {
     }
 
     private var chaptersMenu: some View {
-        let current = controller.currentChapterIndex
-        return Image(systemName: "list.bullet.rectangle")
+        Image(systemName: "list.bullet.rectangle")
             .font(.title3.weight(.semibold))
             .foregroundStyle(.white)
             .frame(width: 50, height: 50)
@@ -644,26 +788,32 @@ struct PlayerView: View {
             .allowsHitTesting(showControls)
             .overlay {
                 ControlMenu(accessibilityLabel: "Chapters", isEnabled: showControls,
-                            accessibilityValue: current.map { controller.chapters[$0].title },
+                            accessibilityValue: chapterValue,
                             onOpen: menuOpened, onClose: menuClosed) {
-                    controller.chapters.enumerated().map { index, chapter in
-                        let item = ControlMenu.choice(chapter.title, isOn: index == current) {
-                            controller.goToChapter(index)
-                        }
-                        item.subtitle = formatTime(chapter.start)
-                        return item
-                    }
+                    chapterItems
                 }
             }
+    }
+
+    private var chapterValue: String? {
+        controller.currentChapterIndex.map { controller.chapters[$0].title }
+    }
+
+    private var chapterItems: [UIMenuElement] {
+        let current = controller.currentChapterIndex
+        return controller.chapters.enumerated().map { index, chapter in
+            let item = ControlMenu.choice(chapter.title, isOn: index == current) {
+                controller.goToChapter(index)
+            }
+            item.subtitle = formatTime(chapter.start)
+            return item
+        }
     }
 
     /// The audio tracks, with their channels and codec, and the video
     /// tracks when there is more than one.
     private var tracksMenu: some View {
-        let audio = controller.audioTracks
-        let video = controller.videoTracks
-        let playing = audio.firstIndex(where: \.isSelected).map { audio[$0].title(number: $0 + 1) }
-        return Image(systemName: "speaker.wave.2")
+        Image(systemName: "speaker.wave.2")
             .font(.title3.weight(.semibold))
             .foregroundStyle(.white)
             .frame(width: 50, height: 50)
@@ -671,21 +821,29 @@ struct PlayerView: View {
             .accessibilityHidden(true)
             .allowsHitTesting(showControls)
             .overlay {
-                ControlMenu(accessibilityLabel: "Audio", isEnabled: showControls, accessibilityValue: playing,
+                ControlMenu(accessibilityLabel: "Audio", isEnabled: showControls, accessibilityValue: audioValue,
                             onOpen: menuOpened, onClose: menuClosed) {
-                    var sections = [trackSection("Audio", audio)]
-                    if video.count > 1 { sections.append(trackSection("Video", video)) }
-                    return sections
+                    trackItems
                 }
             }
+    }
+
+    /// The audio track playing.
+    private var audioValue: String? {
+        let audio = controller.audioTracks
+        return audio.firstIndex(where: \.isSelected).map { audio[$0].title(number: $0 + 1) }
+    }
+
+    private var trackItems: [UIMenuElement] {
+        var sections = [trackSection("Audio", controller.audioTracks)]
+        if controller.videoTracks.count > 1 { sections.append(trackSection("Video", controller.videoTracks)) }
+        return sections
     }
 
     /// An adaptive stream's Quality menu: Auto, or the highest picture
     /// height to play. Its value says what is playing now.
     private var qualityMenu: some View {
-        let playing = controller.playingHeight.map { "\($0)p" }
-        let value = controller.quality.map(\.title) ?? (playing.map { "Auto · \($0)" } ?? "Auto")
-        return Image(systemName: "dial.medium")
+        Image(systemName: "dial.medium")
             .font(.title3.weight(.semibold))
             .foregroundStyle(.white)
             .frame(width: 50, height: 50)
@@ -693,20 +851,30 @@ struct PlayerView: View {
             .accessibilityHidden(true)
             .allowsHitTesting(showControls)
             .overlay {
-                ControlMenu(accessibilityLabel: "Quality", isEnabled: showControls, accessibilityValue: value,
+                ControlMenu(accessibilityLabel: "Quality", isEnabled: showControls, accessibilityValue: qualityValue,
                             onOpen: menuOpened, onClose: menuClosed) {
-                    let auto = ControlMenu.choice("Auto", isOn: controller.quality == nil) { controller.setQuality(nil) }
-                    auto.subtitle = playing.map { "Playing \($0)" }
-                    let choices = controller.qualities.map { quality in
-                        let item = ControlMenu.choice(quality.title, isOn: controller.quality == quality) {
-                            controller.setQuality(quality)
-                        }
-                        item.subtitle = quality.detail
-                        return item
-                    }
-                    return [UIMenu(title: "Quality", options: .displayInline, children: [auto] + choices)]
+                    qualityItems
                 }
             }
+    }
+
+    private var playingQuality: String? { controller.playingHeight.map { "\($0)p" } }
+
+    private var qualityValue: String {
+        controller.quality.map(\.title) ?? (playingQuality.map { "Auto · \($0)" } ?? "Auto")
+    }
+
+    private var qualityItems: [UIMenuElement] {
+        let auto = ControlMenu.choice("Auto", isOn: controller.quality == nil) { controller.setQuality(nil) }
+        auto.subtitle = playingQuality.map { "Playing \($0)" }
+        let choices = controller.qualities.map { quality in
+            let item = ControlMenu.choice(quality.title, isOn: controller.quality == quality) {
+                controller.setQuality(quality)
+            }
+            item.subtitle = quality.detail
+            return item
+        }
+        return [UIMenu(title: "Quality", options: .displayInline, children: [auto] + choices)]
     }
 
     private func trackSection(_ title: String, _ tracks: [MediaTrack]) -> UIMenu {
@@ -812,16 +980,23 @@ struct PlayerView: View {
             .overlay {
                 ControlMenu(accessibilityLabel: "Screenshot", isEnabled: showControls && !isCapturing,
                             onOpen: menuOpened, onClose: menuClosed) {
-                    [
-                        UIAction(title: "Take Screenshot", image: UIImage(systemName: "camera")) { _ in
-                            takeScreenshot(withSubtitles: false)
-                        },
-                        UIAction(title: "Take Screenshot with Subtitles", image: UIImage(systemName: "captions.bubble")) { _ in
-                            takeScreenshot(withSubtitles: true)
-                        },
-                    ]
+                    screenshotItems
                 }
             }
+    }
+
+    /// Greyed out while a screenshot is being saved.
+    private var screenshotItems: [UIMenuElement] {
+        let attributes: UIMenuElement.Attributes = isCapturing ? .disabled : []
+        return [
+            UIAction(title: "Take Screenshot", image: UIImage(systemName: "camera"), attributes: attributes) { _ in
+                takeScreenshot(withSubtitles: false)
+            },
+            UIAction(title: "Take Screenshot with Subtitles", image: UIImage(systemName: "captions.bubble"),
+                     attributes: attributes) { _ in
+                takeScreenshot(withSubtitles: true)
+            },
+        ]
     }
 
     /// Captures the frame showing, with the subtitles showing at that
@@ -1060,11 +1235,25 @@ struct PlayerView: View {
 
     // MARK: Transport
 
+    /// Diameters and symbol sizes of the transport buttons: previous and
+    /// next, skip, and play. The compact set fits a 375-point-wide iPhone.
+    private var transportSizes: (end: CGFloat, skip: CGFloat, play: CGFloat, spacing: CGFloat) {
+        isTransportCompact ? (44, 56, 80, 14) : (60, 76, 108, 44)
+    }
+
+    private func transportFont(_ diameter: CGFloat) -> Font {
+        // As in the full size: 22 on 60, 28 on 76, 44 on 108.
+        .system(size: (diameter * (diameter >= 100 ? 0.41 : 0.37)).rounded(), weight: .semibold)
+    }
+
     private var transport: some View {
-        GlassEffectContainer(spacing: 40) {
-            HStack(spacing: 44) {
+        let sizes = transportSizes
+        // Glass shapes closer than the container's spacing melt together,
+        // so the compact row, with its buttons 14 points apart, uses less.
+        return GlassEffectContainer(spacing: isTransportCompact ? 8 : 40) {
+            HStack(spacing: sizes.spacing) {
                 if hasPlaylist {
-                    transportButton("backward.end.fill", diameter: 60, font: .system(size: 22, weight: .semibold)) {
+                    transportButton("backward.end.fill", diameter: sizes.end, font: transportFont(sizes.end)) {
                         playPreviousVideo()
                     }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
@@ -1072,29 +1261,29 @@ struct PlayerView: View {
                 }
 
                 transportButton(PlayerSettings.skipSymbol(seconds: skipBackward, forward: false),
-                                diameter: 76, font: .system(size: 28, weight: .semibold)) {
+                                diameter: sizes.skip, font: transportFont(sizes.skip)) {
                     controller.skip(by: -Double(skipBackward))
                 }
                 .keyboardShortcut(.leftArrow, modifiers: [])
                 .accessibilityLabel(PlayerSettings.skipLabel(seconds: skipBackward, forward: false))
 
                 transportButton(controller.isPlaying ? "pause.fill" : "play.fill",
-                                diameter: 108,
-                                font: .system(size: 44, weight: .semibold)) {
+                                diameter: sizes.play,
+                                font: transportFont(sizes.play)) {
                     controller.togglePlay()
                 }
                 .keyboardShortcut(.space, modifiers: [])
                 .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
 
                 transportButton(PlayerSettings.skipSymbol(seconds: skipForward, forward: true),
-                                diameter: 76, font: .system(size: 28, weight: .semibold)) {
+                                diameter: sizes.skip, font: transportFont(sizes.skip)) {
                     controller.skip(by: Double(skipForward))
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 .accessibilityLabel(PlayerSettings.skipLabel(seconds: skipForward, forward: true))
 
                 if hasPlaylist {
-                    transportButton("forward.end.fill", diameter: 60, font: .system(size: 22, weight: .semibold)) {
+                    transportButton("forward.end.fill", diameter: sizes.end, font: transportFont(sizes.end)) {
                         playNextVideo()
                     }
                     .keyboardShortcut(.rightArrow, modifiers: .command)
@@ -1129,7 +1318,7 @@ struct PlayerView: View {
     }
 
     private var scrubber: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: isNarrow ? 10 : 16) {
             Text(formatTime(controller.currentTime))
                 .frame(minWidth: 56, alignment: .leading)
 
@@ -1158,7 +1347,7 @@ struct PlayerView: View {
                 .frame(minWidth: 56, alignment: .trailing)
         }
         .font(.subheadline.weight(.medium).monospacedDigit())
-        .padding(.horizontal, 24)
+        .padding(.horizontal, isNarrow ? 16 : 24)
         .padding(.vertical, 14)
         .glassEffect(.regular, in: .capsule)
         .overlay(alignment: .topLeading) {
