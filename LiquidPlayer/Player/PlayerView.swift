@@ -305,6 +305,9 @@ struct PlayerView: View {
             Text(video.title)
                 .font(.headline)
                 .lineLimit(1)
+                // The library's cards stay in the accessibility tree behind
+                // the player, so tests find the title by this.
+                .accessibilityIdentifier("Player Title")
                 .padding(.horizontal, 20)
                 .frame(height: 50)
                 .glassEffect(.regular, in: .capsule)

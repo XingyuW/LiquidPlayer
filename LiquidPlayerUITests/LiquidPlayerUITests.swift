@@ -193,7 +193,7 @@ final class LiquidPlayerUITests: XCTestCase {
     func testPlayerTransportSpeedAndClose() {
         launch(seeded: true)
         openPlayer("Sample Alpha")
-        XCTAssertTrue(app.staticTexts["Sample Alpha"].exists)
+        waitForTitle("Sample Alpha")
 
         // Autoplay, then pause/play toggles.
         pausePlayback()
@@ -418,8 +418,19 @@ final class LiquidPlayerUITests: XCTestCase {
 
     private var playbackOrderMenu: XCUIElement { app.buttons["Playback Order"] }
 
+    /// The player's title. Matching the text itself would also find the
+    /// library card of that video, which stays in the tree behind the player.
+    private var playerTitle: XCUIElement { app.staticTexts["Player Title"] }
+
+    private func isShowing(_ title: String) -> Bool {
+        playerTitle.exists && playerTitle.label == title
+    }
+
     private func waitForTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), "player is not showing \(title)", file: file, line: line)
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, !isShowing(title) { usleep(100_000) }
+        XCTAssertTrue(isShowing(title), "player is showing \(playerTitle.exists ? playerTitle.label : "nothing"), not \(title)",
+                      file: file, line: line)
     }
 
     /// The library lists Broken Clip, Unsupported Clip, Sample Gamma, Sample
@@ -432,19 +443,19 @@ final class LiquidPlayerUITests: XCTestCase {
         let next = app.buttons["Next Video"], previous = app.buttons["Previous Video"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
 
-        tap(next) { self.app.staticTexts["Sample Beta"].exists }
-        tap(next) { self.app.staticTexts["Sample Alpha"].exists }
+        tap(next) { self.isShowing("Sample Beta") }
+        tap(next) { self.isShowing("Sample Alpha") }
         revealControls()
         XCTAssertFalse(next.isEnabled, "Next should be off on the last video")
 
         // Within the first 3 s, Previous goes to the previous video.
-        tap(previous) { self.app.staticTexts["Sample Beta"].exists }
+        tap(previous) { self.isShowing("Sample Beta") }
 
         // Past 3 s it goes back to the start of this one.
         app.buttons["Forward 10 Seconds"].tap()
         waitForElapsed(10)
         tap(previous) { self.elapsedSeconds() == 0 }
-        XCTAssertTrue(app.staticTexts["Sample Beta"].exists)
+        XCTAssertTrue(isShowing("Sample Beta"))
     }
 
     func testPlayNextAndRepeatOneAtTheEnd() {
@@ -464,7 +475,9 @@ final class LiquidPlayerUITests: XCTestCase {
             waitForElapsed(expected)
         }
         tap(playButton) { self.pauseButton.exists }
-        XCTAssertTrue(app.staticTexts["Sample Beta"].waitForExistence(timeout: 20), "Sample Beta did not open after Gamma ended")
+        let opened = Date().addingTimeInterval(20)
+        while Date() < opened, !isShowing("Sample Beta") { usleep(200_000) }
+        XCTAssertTrue(isShowing("Sample Beta"), "Sample Beta did not open after Gamma ended")
 
         // Repeat One plays the same video again instead.
         tap(playbackOrderMenu) { self.app.buttons["Repeat One"].exists }
@@ -485,7 +498,7 @@ final class LiquidPlayerUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(20)
         var restarted = false
         while Date() < deadline {
-            if let value = elapsedSeconds(), value < 5, app.staticTexts["Sample Beta"].exists { restarted = true; break }
+            if let value = elapsedSeconds(), value < 5, isShowing("Sample Beta") { restarted = true; break }
             usleep(200_000)
         }
         XCTAssertTrue(restarted, "Repeat One did not start Sample Beta again (at \(elapsedLabel() ?? "?"))")
