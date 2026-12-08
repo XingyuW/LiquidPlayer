@@ -10,6 +10,10 @@ struct SettingsView: View {
     @AppStorage(PlayerSettings.playNextKey) private var playNext = false
     @AppStorage(PlayerSettings.autoSkipIntroKey) private var autoSkipIntro = false
     @AppStorage(PlayerSettings.autoSkipCreditsKey) private var autoSkipCredits = false
+    @AppStorage(PlayerSettings.swipeSeekKey) private var swipeSeek = true
+    @AppStorage(PlayerSettings.swipeBrightnessKey) private var swipeBrightness = true
+    @AppStorage(PlayerSettings.swipeVolumeKey) private var swipeVolume = true
+    @AppStorage(PlayerSettings.doubleTapSkipKey) private var doubleTapSkip = true
 
     var body: some View {
         NavigationStack {
@@ -52,6 +56,17 @@ struct SettingsView: View {
                     Text("Intros and Credits")
                 } footer: {
                     Text("Found from chapter names such as “Intro”, “Opening” or “End Credits”. When these are off, the player shows a Skip Intro or Skip Credits button instead.")
+                }
+
+                Section {
+                    Toggle("Swipe Sideways to Seek", isOn: $swipeSeek)
+                    Toggle("Swipe Up or Down on the Left for Brightness", isOn: $swipeBrightness)
+                    Toggle("Swipe Up or Down on the Right for Volume", isOn: $swipeVolume)
+                    Toggle("Double-Tap the Sides to Skip", isOn: $doubleTapSkip)
+                } header: {
+                    Text("Gestures")
+                } footer: {
+                    Text("On the video, when it is not zoomed in. A double tap on the left or right skips by the lengths above; in the middle it plays or pauses.")
                 }
             }
             .navigationTitle("Settings")

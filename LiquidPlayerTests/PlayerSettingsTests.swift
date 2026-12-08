@@ -38,4 +38,17 @@ struct PlayerSettingsTests {
         #expect(PlayerSettings.skipSeconds(stored) == 10)
         #expect(PlayerSettings.skipSymbol(seconds: stored, forward: true) == "goforward.10")
     }
+
+    @Test func swipeControlsFollowTheirSettings() {
+        #expect(PlayerSettings.swipeControls(seek: true, brightness: true, volume: true) == [.seek, .brightness, .volume])
+        #expect(PlayerSettings.swipeControls(seek: false, brightness: true, volume: false) == [.brightness])
+        #expect(PlayerSettings.swipeControls(seek: false, brightness: false, volume: false).isEmpty)
+    }
+
+    @Test func gestureSettingsAreResetWithTheOthers() {
+        for key in [PlayerSettings.swipeSeekKey, PlayerSettings.swipeBrightnessKey,
+                    PlayerSettings.swipeVolumeKey, PlayerSettings.doubleTapSkipKey] {
+            #expect(PlayerSettings.allKeys.contains(key))
+        }
+    }
 }

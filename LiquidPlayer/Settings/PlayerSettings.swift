@@ -47,8 +47,23 @@ enum PlayerSettings {
     /// Whether intros and end credits are skipped without asking.
     static let autoSkipIntroKey = "skipIntrosAutomatically"
     static let autoSkipCreditsKey = "skipCreditsAutomatically"
+    /// Gestures on the video, each on by default.
+    static let swipeSeekKey = "swipeSidewaysToSeek"
+    static let swipeBrightnessKey = "swipeLeftSideForBrightness"
+    static let swipeVolumeKey = "swipeRightSideForVolume"
+    static let doubleTapSkipKey = "doubleTapSidesToSkip"
     static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey, playNextKey, repeatKey, shuffleKey,
-                          autoSkipIntroKey, autoSkipCreditsKey]
+                          autoSkipIntroKey, autoSkipCreditsKey,
+                          swipeSeekKey, swipeBrightnessKey, swipeVolumeKey, doubleTapSkipKey]
+
+    /// The swipe controls turned on in Settings.
+    static func swipeControls(seek: Bool, brightness: Bool, volume: Bool) -> Set<SwipeControl> {
+        var controls: Set<SwipeControl> = []
+        if seek { controls.insert(.seek) }
+        if brightness { controls.insert(.brightness) }
+        if volume { controls.insert(.volume) }
+        return controls
+    }
 
     /// The segment kinds to skip automatically, from the two settings.
     static func autoSkipKinds(intro: Bool, credits: Bool) -> Set<SkippableSegment.Kind> {
