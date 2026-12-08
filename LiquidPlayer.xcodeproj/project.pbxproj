@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000301 /* VLCKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000303 /* VLCKit */; };
+		A10000000000000000000304 /* GoogleCastDynamic in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000306 /* GoogleCastDynamic */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,6 +73,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000301 /* VLCKit in Frameworks */,
+				A10000000000000000000304 /* GoogleCastDynamic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -120,6 +122,7 @@
 			name = LiquidPlayer;
 			packageProductDependencies = (
 				A10000000000000000000303 /* VLCKit */,
+				A10000000000000000000306 /* GoogleCastDynamic */,
 			);
 			productName = LiquidPlayer;
 			productReference = A10000000000000000000001 /* LiquidPlayer.app */;
@@ -205,6 +208,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A10000000000000000000302 /* XCRemoteSwiftPackageReference "VLCKit" */,
+				A10000000000000000000305 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000005 /* Products */;
@@ -512,6 +516,14 @@
 				version = "4.0.0-a27";
 			};
 		};
+		A10000000000000000000305 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googlecast/google-cast-ios-sdk";
+			requirement = {
+				kind = exactVersion;
+				version = 4.8.6;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -519,6 +531,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000302 /* XCRemoteSwiftPackageReference "VLCKit" */;
 			productName = VLCKit;
+		};
+		A10000000000000000000306 /* GoogleCastDynamic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000305 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */;
+			productName = GoogleCastDynamic;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
