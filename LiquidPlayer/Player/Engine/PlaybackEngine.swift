@@ -40,10 +40,15 @@ protocol PlaybackEngine: AnyObject {
     /// Starts or stops Picture in Picture. Engines that support it say when
     /// it is possible, and when it starts and stops, with `.pictureInPicture`.
     func setPictureInPicture(_ active: Bool)
+
+    /// A frame at `seconds`, at most `width` pixels wide, for the preview
+    /// shown while dragging the scrubber. Nil if the engine cannot make one.
+    func previewImage(at seconds: Double, width: CGFloat) async -> CGImage?
 }
 
 extension PlaybackEngine {
     func setPictureInPicture(_ active: Bool) {}
+    func previewImage(at seconds: Double, width: CGFloat) async -> CGImage? { nil }
 }
 
 /// How an engine draws the picture into its video view.

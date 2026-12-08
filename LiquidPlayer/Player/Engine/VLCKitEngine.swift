@@ -14,6 +14,7 @@ final class VLCKitEngine: PlaybackEngine {
 
     private let player = VLCMediaPlayer()
     private var media: VLCMedia?
+    private var url: URL?
     private weak var videoView: VLCVideoView?
     private var timer: Timer?
     private var duration: Double = 0
@@ -56,6 +57,7 @@ final class VLCKitEngine: PlaybackEngine {
         }
 
         hasMediaTracks = playable
+        self.url = url
         self.media = media
         player.media = media
         let milliseconds = media.length.value?.doubleValue ?? 0
@@ -129,6 +131,17 @@ final class VLCKitEngine: PlaybackEngine {
 
     func setPictureInPicture(_ active: Bool) {
         videoView?.setPictureInPicture(active)
+    }
+
+    /// libVLC's thumbnailer opens the file a second time, so making a
+    /// preview does not disturb playback. It is told the height, from the
+    /// shape of the video playing, as it does not keep the shape itself.
+    func previewImage(at seconds: Double, width: CGFloat) async -> CGImage? {
+        guard let url, let media = VLCMedia(url: url) else { return nil }
+        let size = player.videoSize
+        let height = size.width > 0 && size.height > 0 ? (width * size.height / size.width).rounded() : 0
+        return await VLCThumbnailRequest.thumbnail(of: media, at: seconds, width: width, height: height,
+                                                   timeout: .seconds(3))
     }
 
     /// libVLC has no stretch mode. Telling it the picture has the view's

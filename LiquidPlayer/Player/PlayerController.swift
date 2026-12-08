@@ -31,6 +31,14 @@ final class PlayerController {
     /// Segments already skipped automatically: going back into one plays it.
     @ObservationIgnored private var autoSkipped: [SkippableSegment] = []
 
+    /// Frames shown above the scrubber while seeking, made by the engine
+    /// playing (the fallback engine's, after a fallback).
+    @ObservationIgnored private(set) lazy var preview = SeekPreview { [weak self] time in
+        await self?.engine.previewImage(at: time, width: Self.previewWidth)
+    }
+    /// Pixel width of a preview frame: the bubble is 240 points wide.
+    static let previewWidth: CGFloat = 480
+
     static let unsupportedFormatMessage = "Liquid Player can’t open this file. It may be damaged, or in a format that isn’t supported."
 
     private let url: URL
@@ -184,15 +192,20 @@ final class PlayerController {
 
     // MARK: Scrubbing
 
-    func beginScrubbing() { isScrubbing = true }
+    func beginScrubbing() {
+        isScrubbing = true
+        preview.request(currentTime)
+    }
 
     func scrub(to time: Double) {
         currentTime = time
         engine.seek(to: time, precise: false)   // fast, approximate while dragging
+        preview.request(time)
     }
 
     func endScrubbing() {
         isScrubbing = false
+        preview.clear()
         engine.seek(to: currentTime, precise: true)
     }
 

@@ -13,6 +13,7 @@ final class AVFoundationEngine: PlaybackEngine {
     private weak var videoView: PlayerLayerView?
     private(set) var pictureInPicture: LayerPictureInPicture?
     private var lifecycleObservers: [NSObjectProtocol] = []
+    private var previewGenerator: AVAssetImageGenerator?
 
     init() {
         // iOS pauses a player that is drawing into a layer when the app goes
@@ -126,6 +127,8 @@ final class AVFoundationEngine: PlaybackEngine {
         lifecycleObservers = []
         timeObserver = nil
         endObserver = nil
+        previewGenerator?.cancelAllCGImageGeneration()
+        previewGenerator = nil
         player.replaceCurrentItem(with: nil)
     }
 
@@ -147,6 +150,23 @@ final class AVFoundationEngine: PlaybackEngine {
         case .fill: .resizeAspectFill
         case .stretch: .resize
         }
+    }
+
+    /// Frames come from their own generator, not from the player, within a
+    /// second of the position asked for (the nearest keyframe is much faster
+    /// to decode than an exact frame).
+    func previewImage(at seconds: Double, width: CGFloat) async -> CGImage? {
+        guard let asset = player.currentItem?.asset else { return nil }
+        let generator = previewGenerator ?? {
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: width, height: width)
+            generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 1)
+            generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 1)
+            previewGenerator = generator
+            return generator
+        }()
+        return try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
     }
 
     func setPictureInPicture(_ active: Bool) {
