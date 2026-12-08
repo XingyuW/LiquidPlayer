@@ -30,6 +30,7 @@ The gear button in the library opens Settings (`Settings/SettingsView.swift`, st
 - **Play Next Video Automatically** (off by default): when a video ends, open the next one in the playlist.
 - **Skip Intros Automatically** and **Skip Credits Automatically** (both off by default): see below.
 - **Gestures** (all on by default): Swipe Sideways to Seek, Swipe Up or Down on the Left for Brightness, Swipe Up or Down on the Right for Volume, and Double-Tap the Sides to Skip. See below.
+- **Audio**: Preferred Language (File's Default, Device Language, or one of 16 languages) and Spatialize Stereo (on by default). See below.
 
 The resume position is saved when the player closes and also when the app goes to the background, so a video left in the background keeps its place if the system ends the app.
 
@@ -118,6 +119,17 @@ A swipe's direction is decided once, after 16 points of movement, and kept until
 
 iOS lets apps set the volume only through the slider of an `MPVolumeView`, so the player keeps a nearly invisible one while the volume swipe is on. While it is there iOS does not show its own volume indicator, so the player shows its own for the volume buttons too (`Player/GestureFeedback.swift`).
 
+## Audio and video tracks
+
+When a video has audio tracks, the speaker button in the player lists them by language (and by the file's title for the track, when it has one), with their channels and codec, such as "5.1 · Dolby Digital"; choosing one switches to it while the video plays. A file with more than one video track lists those too (`Player/MediaTracks.swift`).
+
+- **AVFoundation** (MP4, MOV, M4V): alternate audio tracks, as multi-language files group them, are switched through the media selection group; other tracks are switched on and off directly.
+- **libVLC** (MKV and the rest): the track libVLC reports is selected exclusively. libVLC finds tracks while it plays, so the menu fills in a moment after a video starts. For AAC in an MP4 that falls back to libVLC, libVLC reports the channel count the container declares, which is 2 even for 5.1 (measured with VLCKit 4.0.0-a27), so the menu can say Stereo for a 5.1 track there; in MKV the count is right.
+
+**Preferred Language** in Settings chooses the audio track when a video opens: the first track in that language, or for Device Language the first of the device's preferred languages that a track has. Languages are matched whatever form the file stores them in: ISO 639-1 and 639-2 codes (including the bibliographic ones such as "ger" and "fre"), BCP 47 tags such as "en-US", or a language name. With no match, or File's Default, the file's own default track plays. The choice is made once per video, so a track picked from the menu stays.
+
+Multichannel audio (5.1, 7.1) is passed to outputs that take it, and spatialized with Spatial Audio headphones. **Spatialize Stereo** also spatializes mono and stereo in AVFoundation videos; libVLC leaves stereo as it is. Neither the channel output nor Spatial Audio can be heard in the simulator.
+
 ## Structure
 
 | File | Role |
@@ -135,7 +147,8 @@ iOS lets apps set the volume only through the slider of an `MPVolumeView`, so th
 | `Player/SeekPreview.swift` | Coalesced requests for the seek preview frame |
 | `Player/SwipeControl.swift` | What a swipe controls, and how far it moves |
 | `Player/GestureFeedback.swift` | The gesture indicator, screen brightness and system volume |
-| `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing |
+| `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing, and keeps an open menu still while the player redraws |
+| `Player/MediaTracks.swift` | Audio and video tracks, their titles, and matching languages |
 | `Settings/PlayerSettings.swift` | Setting keys, skip lengths, resume behaviour and the start decision |
 | `Settings/SettingsView.swift` | The Settings screen |
 | `Player/NowPlayingSession.swift` | Lock Screen and Control Center information and remote commands |
@@ -152,8 +165,8 @@ iOS lets apps set the volume only through the slider of an `MPVolumeView`, so th
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; and how swipes are decided and how far they move.
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; how swipes are decided and how far they move; when an open control menu is replaced; track titles, channel names and language matching, applying the preferred language once per video; and both engines reading and switching audio tracks in generated files (English stereo and Japanese 5.1 AAC in MP4 and MKV, ALAC in MOV, 7.1).
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the Audio menu and the Preferred Language setting, the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
@@ -172,7 +185,7 @@ The unit tests empty the app's Documents folder and its saved resume positions i
 | Argument | Effect (DEBUG builds only) |
 | --- | --- |
 | `-UITestResetLibrary` | Deletes every file in Documents and clears saved resume positions and settings before the library loads. |
-| `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). Sample Alpha has four chapters: Intro (0:00), Part One (0:10), Part Two (0:30) and End Credits (0:50). The videos are generated once and cached in `Library/Caches/UITestSeed-2`, so the first seeded launch is slow. |
+| `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). Sample Alpha has four chapters: Intro (0:00), Part One (0:10), Part Two (0:30) and End Credits (0:50). Sample Gamma has two audio tracks, English stereo (the default) and Japanese 5.1. The videos are generated once and cached in `Library/Caches/UITestSeed-3`, so the first seeded launch is slow. |
 | `-UITestNoAutoplay` | The player opens paused at the resume position instead of starting playback. |
 
 To check that Release is unaffected, build with `-configuration Release` and confirm that `strings` on the app binary finds no `UITest` text.
