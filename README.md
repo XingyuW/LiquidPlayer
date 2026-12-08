@@ -31,6 +31,7 @@ The gear button in the library opens Settings (`Settings/SettingsView.swift`, st
 - **Skip Intros Automatically** and **Skip Credits Automatically** (both off by default): see below.
 - **Gestures** (all on by default): Swipe Sideways to Seek, Swipe Up or Down on the Left for Brightness, Swipe Up or Down on the Right for Volume, and Double-Tap the Sides to Skip. See below.
 - **Audio**: Preferred Language (File's Default, Device Language, or one of 16 languages) and Spatialize Stereo (on by default). See below.
+- **Subtitles** and **Subtitle Style**: see Subtitles below.
 
 The resume position is saved when the player closes and also when the app goes to the background, so a video left in the background keeps its place if the system ends the app.
 
@@ -98,7 +99,7 @@ VLCKit is a dynamic framework of about 47 MB per device architecture, so it make
 
 Known differences from the AVFoundation engine:
 
-- AirPlay video and track selection are not wired up yet.
+- AirPlay video is not wired up yet.
 - When a file ends, libVLC clears the picture instead of keeping the last frame.
 - libVLC cannot draw a new position while paused, so a seek while paused steps one frame forward to show it.
 - The media parser's time-out is documented in milliseconds but applied in microseconds (measured: 81 parses with "time-outs" of 500 to 50,000 took 0.23 s in all, and the shorter ones still timed out). `VLCParseRequest.libVLCTimeout` converts a `Duration` with that unit. Check it again after upgrading VLCKit: if the unit is fixed, the time-outs become 1000 times longer.
@@ -130,6 +131,37 @@ When a video has audio tracks, the speaker button in the player lists them by la
 
 Multichannel audio (5.1, 7.1) is passed to outputs that take it, and spatialized with Spatial Audio headphones. **Spatialize Stereo** also spatializes mono and stereo in AVFoundation videos; libVLC leaves stereo as it is. Neither the channel output nor Spatial Audio can be heard in the simulator.
 
+## Subtitles
+
+The Subtitles button (the speech bubble in the top bar) lists every subtitle track: the ones inside the file, and subtitle files beside it that share its name (`Movie.srt`, `Movie.en.srt`, `Movie.forced.eng.ass`). Each is named by language, with its format and "File" for one beside the video. **Second Subtitles** shows a second track at the same time, by default above the video, for two languages at once. **Adjust Timing…** moves each of the two later or earlier, independently, by 0.1 or 0.5 s steps, and **Add Subtitle File…** copies one in from Files next to the video, so it is found again next time.
+
+Settings has **Subtitles** (Language, Off by default, or Device Language, or one of 16 languages; and a Second Language) and **Subtitle Style** (Font, Size, Color, Background, Shadow, Position from the bottom, where the second subtitles go, and Override File Styles), with a live preview. The languages are matched as audio languages are (above), once per video, so a track chosen from the menu stays.
+
+Formats:
+
+| Where | Formats | Drawn by |
+| --- | --- | --- |
+| Files beside the video | SRT, WebVTT, ASS, SSA, MicroDVD (`.sub`, `.txt`), SubViewer (`.sub`), MPL2, SAMI (`.smi`), TMPlayer (`.tmp`, `.txt`), Timed Text (TTML, DFXP, `.xml`). `.txt` is told apart by its content, and text is read as UTF-8 or UTF-16, or else in the common Western, Central European, Cyrillic, Japanese, Chinese and Korean encodings. | the app |
+| Inside MP4, MOV, M4V | 3GPP Timed Text (tx3g) and WebVTT tracks, read with AVAssetReader | the app |
+| Inside MKV, WebM | SubRip, ASS, SSA and WebVTT tracks, read by the app's own Matroska reader (zlib and header-stripped blocks included) | the app |
+| Files beside the video | PGS (`.sup`), VobSub (`.idx` with `.sub`), handed to libVLC (VLC videos only) | libVLC |
+| Inside other files | PGS, VobSub (DVD), DVB, XSUB and other picture formats, and text in containers the app does not read | libVLC |
+
+The app draws the subtitles it reads itself (`Subtitles/SubtitleStyle.swift`), so these get every style setting, dual subtitles, independent timing and screenshots. A file's own styling is kept: italic, bold and underline, colour, and top or bottom placement from ASS styles and override tags, WebVTT `line:` settings and Timed Text style records. Override File Styles replaces all but italics with the chosen style. AVPlayer's own subtitle drawing is turned off. libVLC's is turned off whenever the app has the track's cues.
+
+Tracks libVLC draws itself follow only the Size and the timing. Known limits there, all with VLCKit 4.0.0-a27:
+
+- libVLC logs "no matching alpha blending routine (chroma: YUVA -> CVPN)" for hardware-decoded video, and its subtitles were not seen drawn on it in the simulator. This is why MKV text tracks are drawn by the app. **Picture-based subtitles (PGS, VobSub, DVB, XSUB) have not been seen on screen**: there was no sample file to check with, and they may not show on hardware-decoded video.
+- libVLC draws at the bottom of its view, under the player's scrubber while the controls show, and has no margin setting.
+- Its frame snapshots leave out what it draws, so a screenshot with subtitles has only the app-drawn ones.
+- libVLC turns a file's default track on by itself whenever it opens the file (again when played after the end), so the player reapplies its own choice each time.
+
+The Matroska reader goes through the whole file once when a track is chosen (it is memory-mapped, and skips clusters that hold no subtitles only when it can), so choosing a track in a large MKV can take a moment.
+
+## Screenshots
+
+The camera button takes a **Screenshot**, or a **Screenshot with Subtitles** drawn on it in the current style, of the frame on screen at the video's own size (`Player/Screenshot.swift`), and adds it to Photos. The first one asks for permission to add to Photos. AVFoundation reads the exact frame at the current time with an image generator; libVLC takes a snapshot of its output. A toast says when it is saved, or why it was not.
+
 ## Structure
 
 | File | Role |
@@ -149,6 +181,16 @@ Multichannel audio (5.1, 7.1) is passed to outputs that take it, and spatialized
 | `Player/GestureFeedback.swift` | The gesture indicator, screen brightness and system volume |
 | `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing, and keeps an open menu still while the player redraws |
 | `Player/MediaTracks.swift` | Audio and video tracks, their titles, and matching languages |
+| `Player/Screenshot.swift` | Draws subtitles onto a frame and adds it to Photos |
+| `Subtitles/SubtitleCue.swift` | A cue: its time, styled text runs and placement |
+| `Subtitles/SubtitleParser.swift` | Reads subtitle files: format detection, text encodings, every text format but Timed Text |
+| `Subtitles/TTMLReader.swift` | Reads Timed Text (TTML, DFXP) |
+| `Subtitles/EmbeddedSubtitleReader.swift` | Reads Timed Text and WebVTT tracks inside MP4 and MOV |
+| `Subtitles/MatroskaSubtitleReader.swift` | Reads SubRip, ASS, SSA and WebVTT tracks inside MKV and WebM |
+| `Subtitles/SubtitleTrack.swift` | Subtitle tracks, and finding and naming subtitle files beside a video |
+| `Subtitles/SubtitleController.swift` | The two subtitle slots: choosing tracks, preferred languages, timing, the cues showing now |
+| `Subtitles/SubtitleStyle.swift` | The style settings and the view that draws subtitles |
+| `Subtitles/SubtitleTimingPanel.swift` | The Adjust Timing panel |
 | `Settings/PlayerSettings.swift` | Setting keys, skip lengths, resume behaviour and the start decision |
 | `Settings/SettingsView.swift` | The Settings screen |
 | `Player/NowPlayingSession.swift` | Lock Screen and Control Center information and remote commands |
@@ -165,8 +207,8 @@ Multichannel audio (5.1, 7.1) is passed to outputs that take it, and spatialized
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; how swipes are decided and how far they move; when an open control menu is replaced; track titles, channel names and language matching, applying the preferred language once per video; and both engines reading and switching audio tracks in generated files (English stereo and Japanese 5.1 AAC in MP4 and MKV, ALAC in MOV, 7.1).
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the Audio menu and the Preferred Language setting, the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; how swipes are decided and how far they move; when an open control menu is replaced; track titles, channel names and language matching, applying the preferred language once per video; and both engines reading and switching audio tracks in generated files (English stereo and Japanese 5.1 AAC in MP4 and MKV, ALAC in MOV, 7.1); every subtitle file format (styles, placement, encodings, format detection, sidecar names); the subtitle controller (preferred and second languages, timing, which cues show, tracks libVLC draws); both engines listing and reading Timed Text tracks in a generated MP4, libVLC keeping the chosen track after the file ends and scaling its text; and MKV subtitle tracks written byte by byte (SubRip, ASS styles, compressed blocks, clusters of unknown size, picture tracks).
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the Audio menu and the Preferred Language setting, the Subtitles menu with a second language, subtitle timing, saving a screenshot to Photos, the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
@@ -185,7 +227,7 @@ The unit tests empty the app's Documents folder and its saved resume positions i
 | Argument | Effect (DEBUG builds only) |
 | --- | --- |
 | `-UITestResetLibrary` | Deletes every file in Documents and clears saved resume positions and settings before the library loads. |
-| `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). Sample Alpha has four chapters: Intro (0:00), Part One (0:10), Part Two (0:30) and End Credits (0:50). Sample Gamma has two audio tracks, English stereo (the default) and Japanese 5.1. The videos are generated once and cached in `Library/Caches/UITestSeed-3`, so the first seeded launch is slow. |
+| `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). Sample Alpha has four chapters: Intro (0:00), Part One (0:10), Part Two (0:30) and End Credits (0:50). Sample Gamma has two audio tracks, English stereo (the default) and Japanese 5.1, two Timed Text subtitle tracks (English and French, a cue every 10 s) and a Spanish subtitle file beside it, `Sample Gamma.es.srt`. The videos are generated once and cached in `Library/Caches/UITestSeed-4`, so the first seeded launch is slow. |
 | `-UITestNoAutoplay` | The player opens paused at the resume position instead of starting playback. |
 
 To check that Release is unaffected, build with `-configuration Release` and confirm that `strings` on the app binary finds no `UITest` text.
