@@ -9,8 +9,17 @@ import Observation
 @MainActor
 @Observable
 final class PlayerController {
-    /// Replaced once, by the fallback, if the first engine cannot open the file.
+    /// Replaced once, by the fallback, if the first engine cannot open the
+    /// file, and by a Cast receiver's engine while casting.
     private(set) var engine: any PlaybackEngine
+    /// The engine playing on this iPad, kept loaded and paused while the
+    /// video plays on a Cast receiver.
+    @ObservationIgnored private var localEngine: (any PlaybackEngine)?
+    /// The Cast receiver's name while the video plays on it.
+    private(set) var castDeviceName: String?
+    var isCasting: Bool { castDeviceName != nil }
+    /// Why the video could not be cast, until shown.
+    var castError: String?
 
     private(set) var isPlaying = false
     private(set) var currentTime: Double = 0
@@ -57,7 +66,9 @@ final class PlayerController {
     /// Frames shown above the scrubber while seeking, made by the engine
     /// playing (the fallback engine's, after a fallback).
     @ObservationIgnored private(set) lazy var preview = SeekPreview { [weak self] time in
-        await self?.engine.previewImage(at: time, width: Self.previewWidth)
+        // While casting, the engine on this iPad still has the file open.
+        guard let self else { return nil }
+        return await (self.localEngine ?? self.engine).previewImage(at: time, width: Self.previewWidth)
     }
     /// Pixel width of a preview frame: the bubble is 240 points wide.
     static let previewWidth: CGFloat = 480
@@ -141,6 +152,7 @@ final class PlayerController {
 
     func stop() {
         engine.stop()
+        localEngine?.stop()
         isPlaying = false
         subtitles.stop()
     }
@@ -148,6 +160,61 @@ final class PlayerController {
     /// Tells the subtitles where playback is, after anything that moves it.
     private func playbackChanged() {
         subtitles.playbackChanged(time: currentTime, playing: isPlaying, rate: Double(rate))
+    }
+
+    // MARK: Casting
+
+    /// Plays the video on `remote` (a Cast receiver) from where it is,
+    /// playing or paused as it was. The engine on this iPad keeps the file
+    /// open, paused, until `endRemotePlayback`. Called again while casting,
+    /// it replaces the receiver's engine (to send other subtitles).
+    func beginRemotePlayback(on remote: any PlaybackEngine, deviceName: String) async {
+        guard errorMessage == nil, started else { return }
+        let time = currentTime
+        let wasPlaying = isPlaying
+        engine.onEvent = nil
+        if localEngine == nil {
+            engine.pause()
+            localEngine = engine
+        } else {
+            engine.stop()
+        }
+        engine = remote
+        castDeviceName = deviceName
+        isPlaying = false
+        remote.onEvent = { [weak self] event in self?.handle(event) }
+        remote.setRate(rate, applyNow: false)
+        do {
+            let length = try await remote.load(url)
+            guard engine === remote else { return }   // ended, or replaced, meanwhile
+            if length > 0 { duration = length }
+            if time > 0.5 { await remote.seekPrecisely(to: time) }
+            guard engine === remote else { return }
+            currentTime = time
+            if wasPlaying { play() } else { playbackChanged() }
+        } catch {
+            guard engine === remote else { return }
+            endRemotePlayback()
+            castError = if case PlaybackError.unsupportedFormat = error {
+                CastMedia.unsupportedMessage(for: url)
+            } else {
+                (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
+    }
+
+    /// Brings the video back to this iPad, paused where the receiver was.
+    func endRemotePlayback() {
+        guard let local = localEngine else { return }
+        engine.onEvent = nil
+        engine.stop()
+        engine = local
+        localEngine = nil
+        castDeviceName = nil
+        isPlaying = false
+        engine.onEvent = { [weak self] event in self?.handle(event) }
+        engine.seek(to: currentTime, precise: true)
+        playbackChanged()
     }
 
     // MARK: Transport

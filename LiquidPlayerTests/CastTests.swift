@@ -139,3 +139,103 @@ struct CastMediaServerTests {
         await #expect(throws: (any Error).self) { try await get(address) }
     }
 }
+
+@MainActor
+@Suite("Casting: handing the video over")
+struct CastHandoverTests {
+    let url = URL(filePath: "/tmp/clip.mp4")
+
+    private func playing(at time: Double) async -> (PlayerController, FakeEngine) {
+        let local = FakeEngine()
+        let controller = PlayerController(url: url, startAt: 0, engine: local)
+        await controller.start(autoplay: true)?.value
+        local.send(.tick(time: time, isPlaying: true))
+        local.calls = []
+        return (controller, local)
+    }
+
+    @Test func theReceiverPicksUpWhereThisIPadWas() async {
+        let (controller, local) = await playing(at: 42)
+        controller.setRate(1.5)
+        local.calls = []
+        let remote = FakeEngine()
+        remote.loadResult = .success(300)
+        await controller.beginRemotePlayback(on: remote, deviceName: "Living Room TV")
+
+        #expect(local.calls == [.pause], "this iPad's engine stays open, paused")
+        #expect(remote.calls == [.setRate(1.5, applyNow: false), .load(url), .seekPrecisely(42), .play])
+        #expect(controller.isCasting)
+        #expect(controller.castDeviceName == "Living Room TV")
+        #expect(controller.engine === remote)
+        #expect(controller.duration == 300)
+        #expect(controller.isPlaying)
+
+        // Only the receiver moves the position now.
+        local.send(.tick(time: 5, isPlaying: true))
+        #expect(controller.currentTime == 42)
+        remote.send(.tick(time: 50, isPlaying: true))
+        #expect(controller.currentTime == 50)
+        controller.pause()
+        #expect(remote.calls.last == .pause)
+    }
+
+    @Test func endingTheSessionBringsTheVideoBackPaused() async {
+        let (controller, local) = await playing(at: 10)
+        let remote = FakeEngine()
+        await controller.beginRemotePlayback(on: remote, deviceName: "TV")
+        remote.send(.tick(time: 80, isPlaying: true))
+        local.calls = []
+
+        controller.endRemotePlayback()
+        #expect(remote.calls.last == .stop)
+        #expect(local.calls == [.seek(80, precise: true)])
+        #expect(controller.engine === local)
+        #expect(!controller.isCasting)
+        #expect(!controller.isPlaying)
+        #expect(controller.currentTime == 80)
+        local.send(.tick(time: 81, isPlaying: false))
+        #expect(controller.currentTime == 81)
+    }
+
+    @Test func aVideoTheReceiverCannotPlayStaysHere() async {
+        let mkv = URL(filePath: "/tmp/clip.mkv")
+        let local = FakeEngine()
+        let controller = PlayerController(url: mkv, startAt: 0, engine: local)
+        await controller.start(autoplay: false)?.value
+        let remote = FakeEngine()
+        remote.loadResult = .failure(PlaybackError.unsupportedFormat)
+        await controller.beginRemotePlayback(on: remote, deviceName: "TV")
+
+        #expect(controller.engine === local)
+        #expect(!controller.isCasting)
+        #expect(controller.castError?.contains("MKV") == true)
+        #expect(controller.errorMessage == nil, "the video still plays here")
+    }
+
+    @Test func sendingOtherSubtitlesReplacesTheReceiversEngine() async {
+        let (controller, local) = await playing(at: 20)
+        let first = FakeEngine()
+        await controller.beginRemotePlayback(on: first, deviceName: "TV")
+        first.send(.tick(time: 30, isPlaying: true))
+        let second = FakeEngine()
+        await controller.beginRemotePlayback(on: second, deviceName: "TV")
+
+        #expect(first.calls.last == .stop)
+        #expect(second.calls == [.setRate(1, applyNow: false), .load(url), .seekPrecisely(30), .play])
+        #expect(!local.calls.contains(.stop))
+        controller.endRemotePlayback()
+        #expect(controller.engine === local)
+
+        controller.stop()
+        #expect(local.calls.last == .stop)
+    }
+
+    @Test func closingThePlayerStopsBothEngines() async {
+        let (controller, local) = await playing(at: 5)
+        let remote = FakeEngine()
+        await controller.beginRemotePlayback(on: remote, deviceName: "TV")
+        controller.stop()
+        #expect(remote.calls.last == .stop)
+        #expect(local.calls.last == .stop)
+    }
+}
