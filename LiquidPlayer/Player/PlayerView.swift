@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
 /// Full screen player with floating Liquid Glass controls.
 struct PlayerView: View {
@@ -40,6 +41,20 @@ struct PlayerView: View {
     @AppStorage(PlayerSettings.swipeVolumeKey) private var swipeVolume = true
     @AppStorage(PlayerSettings.doubleTapSkipKey) private var doubleTapSkip = true
     @AppStorage(PlayerSettings.preferredAudioLanguageKey) private var preferredAudioLanguage = PlayerSettings.fileDefaultLanguage
+    @AppStorage(PlayerSettings.preferredSubtitleLanguageKey) private var preferredSubtitleLanguage = PlayerSettings.subtitlesOff
+    @AppStorage(PlayerSettings.secondSubtitleLanguageKey) private var secondSubtitleLanguage = ""
+    @AppStorage(PlayerSettings.subtitleTypefaceKey) private var subtitleTypeface = SubtitleStyle.Typeface.system
+    @AppStorage(PlayerSettings.subtitleSizeKey) private var subtitleSize = SubtitleStyle.Size.medium
+    @AppStorage(PlayerSettings.subtitleColorKey) private var subtitleColor = SubtitleStyle.TextColor.white
+    @AppStorage(PlayerSettings.subtitleBackgroundKey) private var subtitleBackground = SubtitleStyle.Background.none
+    @AppStorage(PlayerSettings.subtitleShadowKey) private var subtitleShadow = SubtitleStyle.Shadow.outline
+    @AppStorage(PlayerSettings.subtitleBottomMarginKey) private var subtitleBottomMargin = SubtitleStyle().bottomMargin
+    @AppStorage(PlayerSettings.subtitleSecondPlacementKey) private var subtitleSecondPlacement = SubtitleStyle.SecondPlacement.top
+    @AppStorage(PlayerSettings.subtitleOverrideKey) private var subtitleOverride = false
+
+    /// The subtitle timing panel.
+    @State private var isAdjustingTiming = false
+    @State private var isPickingSubtitles = false
 
     /// The control the current one-finger swipe drives, and its value when
     /// the swipe began.
@@ -123,11 +138,47 @@ struct PlayerView: View {
             controls
                 .opacity(showControls ? 1 : 0)
 
+            // Over the controls' scrims, which would dim them, and moved up
+            // above the scrubber while the controls show.
+            GeometryReader { proxy in
+                SubtitleLayer(primary: controller.subtitles.primaryCues, secondary: controller.subtitles.secondaryCues,
+                              style: subtitleStyle, size: proxy.size,
+                              bottomInset: showControls ? 90 : 0, topInset: showControls ? 70 : 0)
+                    .animation(.smooth(duration: 0.3), value: showControls)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
             // Shown while an intro or credits play, whether or not the other
             // controls are showing, like a streaming app's.
             if let segment = controller.activeSegment {
                 skipSegmentButton(segment)
             }
+
+            if isAdjustingTiming {
+                SubtitleTimingPanel(subtitles: controller.subtitles) {
+                    withAnimation(.smooth(duration: 0.25)) { isAdjustingTiming = false }
+                    menuClosed()
+                }
+                // Over the transport buttons, clear of the subtitles at the
+                // top and bottom, which show the change as it is made.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+            }
+        }
+        .fileImporter(isPresented: $isPickingSubtitles, allowedContentTypes: Self.subtitleTypes,
+                      allowsMultipleSelection: false) { result in
+            menuClosed()
+            guard case let .success(urls) = result, let url = urls.first else { return }
+            Task { await controller.subtitles.addFile(url, video: video.url) }
+        }
+        .alert("Subtitles", isPresented: Binding(
+            get: { controller.subtitles.errorMessage != nil },
+            set: { if !$0 { controller.subtitles.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(controller.subtitles.errorMessage ?? "")
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)
@@ -171,6 +222,7 @@ struct PlayerView: View {
         // The Lock Screen moves the position on by itself from the rate, so
         // it only needs the new values after a seek, a length or a speed.
         .onChange(of: controller.duration) { nowPlaying?.update() }
+        .onChange(of: subtitleSize) { controller.subtitles.engineScale = subtitleSize.engineScale }
         .onChange(of: controller.rate) { nowPlaying?.update() }
         .onChange(of: Int(controller.currentTime) / 5) { nowPlaying?.update() }
     }
@@ -183,6 +235,9 @@ struct PlayerView: View {
 
     private func startController() {
         controller.preferredAudioLanguages = PlayerSettings.preferredAudioLanguages(preferredAudioLanguage)
+        controller.subtitles.preferredLanguages = PlayerSettings.preferredSubtitleLanguages(preferredSubtitleLanguage)
+        controller.subtitles.secondLanguage = secondSubtitleLanguage.isEmpty ? nil : secondSubtitleLanguage
+        controller.subtitles.engineScale = subtitleSize.engineScale
         #if DEBUG
         controller.start(autoplay: DebugTestHooks.autoplay)
         #else
@@ -332,6 +387,8 @@ struct PlayerView: View {
                     if !controller.audioTracks.isEmpty || controller.videoTracks.count > 1 {
                         tracksMenu
                     }
+
+                    subtitlesMenu
 
                     if controller.canPictureInPicture || controller.isPictureInPictureActive {
                         pictureInPictureButton
@@ -519,6 +576,83 @@ struct PlayerView: View {
             item.subtitle = track.detail
             return item
         })
+    }
+
+    // MARK: Subtitles
+
+    private var subtitleStyle: SubtitleStyle {
+        SubtitleStyle(typeface: subtitleTypeface, size: subtitleSize, color: subtitleColor,
+                      background: subtitleBackground, shadow: subtitleShadow, bottomMargin: subtitleBottomMargin,
+                      secondPlacement: subtitleSecondPlacement, overridesFileStyles: subtitleOverride)
+    }
+
+    /// The subtitle formats the Files picker offers.
+    static let subtitleTypes: [UTType] = {
+        let extensions = SubtitleFiles.textExtensions.union(SubtitleFiles.bitmapExtensions).sorted()
+        return extensions.compactMap { UTType(filenameExtension: $0) }
+    }()
+
+    /// The subtitle tracks for the first and second slots, the timing panel,
+    /// and adding a subtitle file.
+    private var subtitlesMenu: some View {
+        let subtitles = controller.subtitles
+        let showing = subtitles.track(for: .primary).map { $0.title(number: subtitles.number(of: $0)) }
+        return Image(systemName: subtitles.primaryID == nil ? "captions.bubble" : "captions.bubble.fill")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Subtitles", isEnabled: showControls,
+                            accessibilityValue: showing ?? "Off",
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    subtitleMenuItems
+                }
+            }
+    }
+
+    private var subtitleMenuItems: [UIMenuElement] {
+        let subtitles = controller.subtitles
+        func choices(_ slot: SubtitleController.Slot) -> [UIMenuElement] {
+            let off = ControlMenu.choice("Off", isOn: subtitles.id(for: slot) == nil) {
+                Task { await subtitles.select(nil, slot: slot) }
+            }
+            return [off] + subtitles.tracks.map { track in
+                let item = ControlMenu.choice(track.title(number: subtitles.number(of: track)),
+                                              isOn: subtitles.id(for: slot) == track.id) {
+                    Task { await subtitles.select(track.id, slot: slot) }
+                }
+                item.subtitle = track.detail
+                return item
+            }
+        }
+        var items: [UIMenuElement] = [UIMenu(title: "Subtitles", options: .displayInline, children: choices(.primary))]
+        if !subtitles.tracks.isEmpty {
+            let second = UIMenu(title: "Second Subtitles", subtitle: subtitles.track(for: .secondary).map {
+                $0.title(number: subtitles.number(of: $0))
+            } ?? "Off", image: UIImage(systemName: "captions.bubble"), children: choices(.secondary))
+            items.append(UIMenu(title: "", options: .displayInline, children: [second]))
+        }
+        var actions: [UIMenuElement] = []
+        if subtitles.primaryID != nil || subtitles.secondaryID != nil {
+            actions.append(UIAction(title: "Adjust Timing…", image: UIImage(systemName: "timer")) { _ in
+                // The menu closes after this; the panel keeps the controls up.
+                DispatchQueue.main.async {
+                    menuOpened()
+                    withAnimation(.smooth(duration: 0.25)) { isAdjustingTiming = true }
+                }
+            })
+        }
+        actions.append(UIAction(title: "Add Subtitle File…", image: UIImage(systemName: "doc.badge.plus")) { _ in
+            DispatchQueue.main.async {
+                menuOpened()
+                isPickingSubtitles = true
+            }
+        })
+        items.append(UIMenu(title: "", options: .displayInline, children: actions))
+        return items
     }
 
     private func skipSegmentButton(_ segment: SkippableSegment) -> some View {

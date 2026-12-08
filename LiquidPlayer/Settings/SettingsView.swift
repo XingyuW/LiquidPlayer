@@ -16,6 +16,16 @@ struct SettingsView: View {
     @AppStorage(PlayerSettings.doubleTapSkipKey) private var doubleTapSkip = true
     @AppStorage(PlayerSettings.preferredAudioLanguageKey) private var preferredAudioLanguage = PlayerSettings.fileDefaultLanguage
     @AppStorage(PlayerSettings.spatializeStereoKey) private var spatializeStereo = true
+    @AppStorage(PlayerSettings.preferredSubtitleLanguageKey) private var preferredSubtitleLanguage = PlayerSettings.subtitlesOff
+    @AppStorage(PlayerSettings.secondSubtitleLanguageKey) private var secondSubtitleLanguage = ""
+    @AppStorage(PlayerSettings.subtitleTypefaceKey) private var subtitleTypeface = SubtitleStyle.Typeface.system
+    @AppStorage(PlayerSettings.subtitleSizeKey) private var subtitleSize = SubtitleStyle.Size.medium
+    @AppStorage(PlayerSettings.subtitleColorKey) private var subtitleColor = SubtitleStyle.TextColor.white
+    @AppStorage(PlayerSettings.subtitleBackgroundKey) private var subtitleBackground = SubtitleStyle.Background.none
+    @AppStorage(PlayerSettings.subtitleShadowKey) private var subtitleShadow = SubtitleStyle.Shadow.outline
+    @AppStorage(PlayerSettings.subtitleBottomMarginKey) private var subtitleBottomMargin = SubtitleStyle().bottomMargin
+    @AppStorage(PlayerSettings.subtitleSecondPlacementKey) private var subtitleSecondPlacement = SubtitleStyle.SecondPlacement.top
+    @AppStorage(PlayerSettings.subtitleOverrideKey) private var subtitleOverride = false
 
     /// The languages offered, in alphabetical order of their names.
     private var audioLanguages: [(code: String, name: String)] {
@@ -66,6 +76,60 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Language", selection: $preferredSubtitleLanguage) {
+                        Text("Off").tag(PlayerSettings.subtitlesOff)
+                        Text("Device Language").tag(PlayerSettings.deviceLanguage)
+                        ForEach(audioLanguages, id: \.code) { language in
+                            Text(language.name).tag(language.code)
+                        }
+                    }
+                    Picker("Second Language", selection: $secondSubtitleLanguage) {
+                        Text("None").tag("")
+                        ForEach(audioLanguages, id: \.code) { language in
+                            Text(language.name).tag(language.code)
+                        }
+                    }
+                    .disabled(preferredSubtitleLanguage == PlayerSettings.subtitlesOff)
+                } header: {
+                    Text("Subtitles")
+                } footer: {
+                    Text("Subtitles in this language show when a video has them, in the file or as a subtitle file beside it with the same name (such as “Movie.en.srt”). A second language shows at the same time, for learning or for viewers who speak different languages.")
+                }
+
+                Section {
+                    subtitlePreview
+                    Picker("Font", selection: $subtitleTypeface) {
+                        ForEach(SubtitleStyle.Typeface.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Size", selection: $subtitleSize) {
+                        ForEach(SubtitleStyle.Size.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Color", selection: $subtitleColor) {
+                        ForEach(SubtitleStyle.TextColor.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Background", selection: $subtitleBackground) {
+                        ForEach(SubtitleStyle.Background.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Shadow", selection: $subtitleShadow) {
+                        ForEach(SubtitleStyle.Shadow.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Position", selection: $subtitleBottomMargin) {
+                        ForEach(SubtitleStyle.bottomMargins, id: \.self) { margin in
+                            Text(margin == SubtitleStyle().bottomMargin ? "\(Int(margin * 100))% from the Bottom (Default)"
+                                 : "\(Int(margin * 100))% from the Bottom").tag(margin)
+                        }
+                    }
+                    Picker("Second Subtitles", selection: $subtitleSecondPlacement) {
+                        ForEach(SubtitleStyle.SecondPlacement.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Toggle("Override File Styles", isOn: $subtitleOverride)
+                } header: {
+                    Text("Subtitle Style")
+                } footer: {
+                    Text("Override File Styles draws subtitles that bring their own colours, bold text and placement (such as ASS files) in this style; italics are kept. Subtitles that VLC draws itself (picture-based ones such as PGS, VobSub and DVB, and text the app cannot read itself) follow the Size and timing only. Timing is adjusted from the player’s Subtitles menu.")
+                }
+
+                Section {
                     Toggle("Play Next Video Automatically", isOn: $playNext)
                 } header: {
                     Text("Playlist")
@@ -101,6 +165,36 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var subtitleStyle: SubtitleStyle {
+        SubtitleStyle(typeface: subtitleTypeface, size: subtitleSize, color: subtitleColor,
+                      background: subtitleBackground, shadow: subtitleShadow, bottomMargin: subtitleBottomMargin,
+                      secondPlacement: subtitleSecondPlacement, overridesFileStyles: subtitleOverride)
+    }
+
+    /// The style on a sample frame, as a 16:9 slice of a 13-inch screen.
+    private var subtitlePreview: some View {
+        GeometryReader { proxy in
+            let size = CGSize(width: proxy.size.width, height: proxy.size.width * 9 / 16)
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.35, green: 0.55, blue: 0.8), Color(red: 0.9, green: 0.8, blue: 0.6)],
+                               startPoint: .top, endPoint: .bottom)
+                SubtitleLayer(primary: [SubtitleCue(start: 0, end: 1, runs: [
+                                  SubtitleCue.Run(text: "The quick brown fox "),
+                                  SubtitleCue.Run(text: "jumps", isItalic: true),
+                                  SubtitleCue.Run(text: " over the lazy dog."),
+                              ])],
+                              secondary: secondSubtitleLanguage.isEmpty ? [] : [SubtitleCue(start: 0, end: 1, text: "Second language")],
+                              style: subtitleStyle, size: size)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipShape(.rect(cornerRadius: 12))
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+        .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Subtitle preview")
     }
 
     private func skipPicker(_ title: String, selection: Binding<Int>) -> some View {

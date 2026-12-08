@@ -33,6 +33,8 @@ final class PlayerController {
 
     /// The media's audio and video tracks, empty until the engine has read them.
     private(set) var tracks: [MediaTrack] = []
+    /// Subtitle tracks, the ones showing, and their timing.
+    let subtitles = SubtitleController()
     var audioTracks: [MediaTrack] { tracks.filter { $0.kind == .audio } }
     var videoTracks: [MediaTrack] { tracks.filter { $0.kind == .video } }
     /// Languages to choose the audio track by when the tracks arrive, best
@@ -82,10 +84,12 @@ final class PlayerController {
         started = true
 
         engine.onEvent = { [weak self] event in self?.handle(event) }
+        subtitles.engine = engine
 
         return Task {
             do {
                 duration = try await load()
+                subtitles.loadSidecars(for: url)
                 if startAt > 5, startAt < duration - 5 {
                     currentTime = startAt
                     await engine.seekPrecisely(to: startAt)
@@ -114,6 +118,7 @@ final class PlayerController {
             canPictureInPicture = false
             isPictureInPictureActive = false
             engine.onEvent = { [weak self] event in self?.handle(event) }
+            subtitles.engine = engine
             return try await engine.load(url)
         }
     }
@@ -121,6 +126,12 @@ final class PlayerController {
     func stop() {
         engine.stop()
         isPlaying = false
+        subtitles.stop()
+    }
+
+    /// Tells the subtitles where playback is, after anything that moves it.
+    private func playbackChanged() {
+        subtitles.playbackChanged(time: currentTime, playing: isPlaying, rate: Double(rate))
     }
 
     // MARK: Transport
@@ -132,11 +143,13 @@ final class PlayerController {
         }
         engine.play()
         isPlaying = true
+        playbackChanged()
     }
 
     func pause() {
         engine.pause()
         isPlaying = false
+        playbackChanged()
     }
 
     func togglePlay() {
@@ -147,6 +160,7 @@ final class PlayerController {
         let target = min(max(currentTime + delta, 0), max(duration, 0))
         currentTime = target
         engine.seek(to: target, precise: true)
+        playbackChanged()
     }
 
     /// Starts Picture in Picture, or stops it while it is showing.
@@ -162,6 +176,7 @@ final class PlayerController {
     func setRate(_ newRate: Float) {
         rate = newRate
         engine.setRate(newRate, applyNow: isPlaying)
+        playbackChanged()
     }
 
     // MARK: Chapters
@@ -211,6 +226,7 @@ final class PlayerController {
         currentTime = time
         engine.seek(to: time, precise: false)   // fast, approximate while dragging
         preview.request(time)
+        playbackChanged()
     }
 
     func endScrubbing() {
@@ -228,6 +244,7 @@ final class PlayerController {
                 currentTime = time
             }
             isPlaying = playing
+            playbackChanged()
             if playing, let segment = activeSegment, autoSkip.contains(segment.kind),
                !autoSkipped.contains(segment) {
                 autoSkipped.append(segment)
@@ -247,7 +264,8 @@ final class PlayerController {
             chapters = list
             skippableSegments = SkippableSegment.find(in: list)
         case let .tracksChanged(list):
-            tracks = list
+            tracks = list.filter { $0.kind != .subtitle }
+            subtitles.engineTracksChanged(list.filter { $0.kind == .subtitle })
             applyAudioPreference()
         }
     }

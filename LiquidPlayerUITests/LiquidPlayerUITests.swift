@@ -558,6 +558,113 @@ final class LiquidPlayerUITests: XCTestCase {
         waitForAudio("Japanese")
     }
 
+    // MARK: Subtitles
+
+    private var subtitlesMenu: XCUIElement { app.buttons["Subtitles"] }
+
+    /// The subtitle text the player draws (one element per line of a cue).
+    private func subtitle(_ identifier: String = "Subtitle") -> XCUIElement {
+        app.staticTexts.matching(identifier: identifier).firstMatch
+    }
+
+    private func waitForSubtitle(_ text: String?, identifier: String = "Subtitle",
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            let element = subtitle(identifier)
+            if let text, element.exists, element.label == text { return }
+            if text == nil, !element.exists { return }
+            usleep(100_000)
+        }
+        let element = subtitle(identifier)
+        XCTFail("\(identifier) is \(element.exists ? "\"\(element.label)\"" : "not shown"), expected \(text.map { "\"\($0)\"" } ?? "nothing")",
+                file: file, line: line)
+    }
+
+    private func waitForSubtitlesValue(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if subtitlesMenu.exists, subtitlesMenu.value as? String == expected { return }
+            usleep(100_000)
+        }
+        XCTFail("Subtitles is \(subtitlesMenu.value ?? "nil"), expected \(expected)", file: file, line: line)
+    }
+
+    /// Sample Gamma has English and French Timed Text tracks inside the file
+    /// (cues change every 10 s) and `Sample Gamma.es.srt` beside it.
+    func testSubtitlesMenuShowsTracksAndASecondLanguage() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Gamma")
+        XCTAssertTrue(subtitlesMenu.waitForExistence(timeout: 10))
+        waitForSubtitlesValue("Off")
+        XCTAssertFalse(subtitle().exists, "subtitles show before any were chosen")
+
+        tap(subtitlesMenu) { self.menuItem("Spanish").exists }
+        XCTAssertTrue(menuItem("English").exists)
+        XCTAssertTrue(menuItem("French").exists)
+        tapMenuItem(menuItem("English"))
+        waitForSubtitlesValue("English")
+        waitForSubtitle("English one")
+
+        // A second language from the file beside the video, drawn as well.
+        tap(subtitlesMenu) { self.menuItem("Second Subtitles").exists }
+        tapMenuItem(menuItem("Second Subtitles"))
+        let spanish = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Spanish'")).element(boundBy: 0)
+        XCTAssertTrue(spanish.waitForExistence(timeout: 5), "the second subtitles list has no Spanish")
+        tapMenuItem(spanish)
+        waitForSubtitle("Español uno", identifier: "Second Subtitle")
+        waitForSubtitle("English one")
+
+        // Both follow the video.
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(10)
+        waitForSubtitle("English two")
+        waitForSubtitle("Español uno", identifier: "Second Subtitle")
+        app.buttons["Forward 10 Seconds"].tap()
+        waitForElapsed(20)
+        waitForSubtitle("Español dos", identifier: "Second Subtitle")
+
+        // Off removes the first; the second stays.
+        tap(subtitlesMenu) { self.menuItem("Off").exists }
+        tapMenuItem(menuItem("Off"))
+        waitForSubtitlesValue("Off")
+        waitForSubtitle(nil)
+        waitForSubtitle("Español dos", identifier: "Second Subtitle")
+    }
+
+    func testSubtitleTimingMovesTheCues() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Gamma")
+        XCTAssertTrue(subtitlesMenu.waitForExistence(timeout: 10))
+        tap(subtitlesMenu) { self.menuItem("English").exists }
+        XCTAssertFalse(menuItem("Adjust Timing").exists, "timing offered with no subtitles on")
+        tapMenuItem(menuItem("English"))
+        waitForSubtitle("English one")
+
+        tap(subtitlesMenu) { self.menuItem("Adjust Timing").exists }
+        tapMenuItem(menuItem("Adjust Timing"))
+        let delay = app.staticTexts["Subtitles Delay"]
+        XCTAssertTrue(delay.waitForExistence(timeout: 5), "timing panel did not open")
+        XCTAssertEqual(delay.value as? String, "0.0 s")
+
+        // Paused at 0:00, "English one" is timed 0–10 s: shown 1 s later, it
+        // has not started yet.
+        let later = app.buttons["Subtitles Later 0.5 Seconds"]
+        later.tap()
+        later.tap()
+        XCTAssertEqual(delay.value as? String, "+1.0 s")
+        waitForSubtitle(nil)
+
+        app.buttons["Reset Subtitles Timing"].tap()
+        XCTAssertEqual(delay.value as? String, "0.0 s")
+        waitForSubtitle("English one")
+
+        app.buttons["Done"].tap()
+        XCTAssertFalse(delay.waitForExistence(timeout: 2), "timing panel did not close")
+    }
+
     // MARK: Chapters
 
     private var chaptersMenu: XCUIElement { app.buttons["Chapters"] }

@@ -57,7 +57,7 @@ enum PlayerSettings {
     static let allKeys = [skipBackwardKey, skipForwardKey, resumeBehaviorKey, playNextKey, repeatKey, shuffleKey,
                           autoSkipIntroKey, autoSkipCreditsKey,
                           swipeSeekKey, swipeBrightnessKey, swipeVolumeKey, doubleTapSkipKey,
-                          preferredAudioLanguageKey, spatializeStereoKey]
+                          preferredAudioLanguageKey, spatializeStereoKey] + subtitleKeys
 
     /// The stored audio language that means the file's default track.
     static let fileDefaultLanguage = ""
