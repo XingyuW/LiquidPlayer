@@ -17,6 +17,8 @@ import Foundation
 ///   and French), and a Spanish subtitle file beside it, `Sample Gamma.es.srt`.
 ///   The videos are generated once per install and cached in
 ///   Library/Caches/UITestSeed-4.
+/// - `-UITestServeHLS`: serves `DebugHLSServer`'s two-variant HLS stream at
+///   http://127.0.0.1:8765/master.m3u8 while the app runs.
 /// - `-UITestNoAutoplay`: the player opens paused (after seeking to the resume
 ///   position) instead of starting playback, so a test can read the start time
 ///   without racing playback.
@@ -24,6 +26,11 @@ enum DebugTestHooks {
     static let resetArgument = "-UITestResetLibrary"
     static let seedArgument = "-UITestSeedVideos"
     static let noAutoplayArgument = "-UITestNoAutoplay"
+    static let serveHLSArgument = "-UITestServeHLS"
+    /// The port of the HLS stream `-UITestServeHLS` serves.
+    static let hlsPort: UInt16 = 8765
+    /// Kept for the life of the app.
+    nonisolated(unsafe) static var hlsServer: DebugHLSServer?
 
     /// False when the UI tests ask the player not to start playing on open.
     static var autoplay: Bool {
@@ -77,6 +84,9 @@ enum DebugTestHooks {
     ]
 
     static func applyLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) {
+        if arguments.contains(serveHLSArgument) {
+            Task.detached { hlsServer = try? await DebugHLSServer.start(port: hlsPort) }
+        }
         let folder = URL.documentsDirectory
         if arguments.contains(resetArgument) { reset(folder) }
         if arguments.contains(seedArgument) { seed(folder) }
@@ -228,7 +238,7 @@ enum DebugTestHooks {
         }
     }
 
-    private static func appendFrame(_ frame: Int, fps: Int32, seed: Int, width: Int, height: Int,
+    static func appendFrame(_ frame: Int, fps: Int32, seed: Int, width: Int, height: Int,
                                     to adaptor: AVAssetWriterInputPixelBufferAdaptor) throws {
         guard let pool = adaptor.pixelBufferPool else { throw CocoaError(.fileWriteUnknown) }
         var buffer: CVPixelBuffer?
