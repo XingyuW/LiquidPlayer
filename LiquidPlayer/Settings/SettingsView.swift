@@ -24,6 +24,20 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Resume", selection: $resumeBehavior) {
+                        ForEach(ResumeBehavior.allCases) { behavior in
+                            Text(behavior.title).tag(behavior)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("Videos You Have Started")
+                } footer: {
+                    Text("Positions are saved either way, so changing this later still finds your place.")
+                }
+
+                Section {
                     Toggle("Play Next Video Automatically", isOn: $playNext)
                 } header: {
                     Text("Playlist")
@@ -38,20 +52,6 @@ struct SettingsView: View {
                     Text("Intros and Credits")
                 } footer: {
                     Text("Found from chapter names such as “Intro”, “Opening” or “End Credits”. When these are off, the player shows a Skip Intro or Skip Credits button instead.")
-                }
-
-                Section {
-                    Picker("Resume", selection: $resumeBehavior) {
-                        ForEach(ResumeBehavior.allCases) { behavior in
-                            Text(behavior.title).tag(behavior)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: {
-                    Text("Videos You Have Started")
-                } footer: {
-                    Text("Positions are saved either way, so changing this later still finds your place.")
                 }
             }
             .navigationTitle("Settings")

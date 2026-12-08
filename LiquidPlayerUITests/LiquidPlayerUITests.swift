@@ -336,6 +336,18 @@ final class LiquidPlayerUITests: XCTestCase {
         tapMenuItem(choice, file: file, line: line)
     }
 
+    /// A Settings row, scrolled into view first: the form only makes the
+    /// rows that are on screen, and the sheet is shorter than the form.
+    private func settingsRow(_ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<6 {
+            if row.exists, row.isHittable { return row }
+            form.swipeUp()
+        }
+        XCTAssertTrue(row.exists && row.isHittable, "\(row) is not in Settings", file: file, line: line)
+        return row
+    }
+
     func testSkipLengthsFollowSettings() {
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
@@ -368,7 +380,7 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(resumed.waitForExistence(timeout: 10))
 
         // Ask Each Time: the card offers both choices.
-        inSettings { app.buttons["Ask Each Time"].tap() }
+        inSettings { settingsRow(app.buttons["Ask Each Time"]).tap() }
         resumed.tap()
         let resume = app.buttons["Resume from 0:30"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5), "no resume choice")
@@ -379,7 +391,7 @@ final class LiquidPlayerUITests: XCTestCase {
         closeButton.tap()
 
         // Always Start from the Beginning: no question, and the player opens at 0:00.
-        inSettings { app.buttons["Always Start from the Beginning"].tap() }
+        inSettings { settingsRow(app.buttons["Always Start from the Beginning"]).tap() }
         XCTAssertTrue(resumed.waitForExistence(timeout: 10), "saved position was lost")
         resumed.tap()
         XCTAssertTrue(closeButton.waitForExistence(timeout: 10))
@@ -499,8 +511,7 @@ final class LiquidPlayerUITests: XCTestCase {
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos"]
         app.launch()
         inSettings {
-            let toggle = app.switches["Skip Intros Automatically"]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            let toggle = settingsRow(app.switches["Skip Intros Automatically"])
             toggle.switches.firstMatch.tap()
             XCTAssertEqual(toggle.value as? String, "1")
         }
