@@ -59,14 +59,26 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(closeButton.waitForExistence(timeout: 10), "player did not open", file: file, line: line)
     }
 
+    /// Whether the controls are up. Their menu buttons are enabled only
+    /// then, and that changes as soon as they start to fade in or out.
+    /// Hittability is not used: asked while the controls are still fading,
+    /// XCTest can fail the test ("Activation point invalid") instead of
+    /// answering, and a single tap on the video now waits to see whether it
+    /// is a double tap, so the fade can start after XCTest's own idle wait.
+    private var controlsShown: Bool {
+        let speed = app.buttons["Playback Speed"]
+        return speed.exists && speed.isEnabled
+    }
+
     /// The controls fade out 3 s after playback starts. Hidden controls stay
-    /// in the accessibility tree but are not hittable, so tap an empty part of
+    /// in the accessibility tree but take no taps, so tap an empty part of
     /// the video (which toggles them) to bring them back first.
     private func revealControls() {
-        guard !closeButton.isHittable else { return }
+        guard !controlsShown else { return }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
         let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline, !closeButton.isHittable { usleep(100_000) }
+        while Date() < deadline, !controlsShown { usleep(100_000) }
+        usleep(400_000)   // let the 0.3 s fade-in finish before tapping a control
     }
 
     /// Taps a player control and waits for `done`, revealing the controls
@@ -74,7 +86,7 @@ final class LiquidPlayerUITests: XCTestCase {
     private func tap(_ button: XCUIElement, until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
         for _ in 0..<3 {
             revealControls()
-            guard button.isHittable else { continue }
+            guard controlsShown else { continue }
             button.tap()
             let deadline = Date().addingTimeInterval(2)
             while Date() < deadline {
@@ -254,8 +266,9 @@ final class LiquidPlayerUITests: XCTestCase {
 
         // Pinch once the controls have faded, so no finger lands on a button.
         let deadline = Date().addingTimeInterval(8)
-        while Date() < deadline, closeButton.isHittable { usleep(200_000) }
-        XCTAssertFalse(closeButton.isHittable, "controls did not fade out")
+        while Date() < deadline, controlsShown { usleep(200_000) }
+        XCTAssertFalse(controlsShown, "controls did not fade out")
+        usleep(500_000)   // the 0.4 s fade-out
         app.pinch(withScale: 3, velocity: 3)
         waitForPictureValue("Fit, 4:3, zoomed")
 
