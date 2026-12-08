@@ -504,6 +504,60 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(restarted, "Repeat One did not start Sample Beta again (at \(elapsedLabel() ?? "?"))")
     }
 
+    // MARK: Tracks
+
+    private var audioMenu: XCUIElement { app.buttons["Audio"] }
+
+    /// A menu item whose label starts with `prefix` (items with a subtitle
+    /// may carry it in their label).
+    private func menuItem(_ prefix: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    private func waitForAudio(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if audioMenu.exists, audioMenu.value as? String == expected { return }
+            usleep(100_000)
+        }
+        XCTFail("Audio is \(audioMenu.value ?? "nil"), expected \(expected)", file: file, line: line)
+    }
+
+    /// Sample Gamma has English stereo (the file's default) and Japanese 5.1.
+    func testAudioMenuListsTracksAndSwitches() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Gamma")
+        XCTAssertTrue(audioMenu.waitForExistence(timeout: 10), "no Audio menu for a video with two audio tracks")
+        waitForAudio("English")
+
+        tap(audioMenu) { self.menuItem("Japanese").exists }
+        XCTAssertTrue(menuItem("English").exists)
+        let detail = NSPredicate(format: "label CONTAINS '5.1 · AAC'")
+        XCTAssertTrue(app.staticTexts.matching(detail).firstMatch.exists || detail.evaluate(with: menuItem("Japanese")),
+                      "the Japanese track's channels and codec are not shown")
+        tapMenuItem(menuItem("Japanese"))
+        waitForAudio("Japanese")
+
+        tap(audioMenu) { self.menuItem("English").exists }
+        tapMenuItem(menuItem("English"))
+        waitForAudio("English")
+    }
+
+    func testPreferredAudioLanguageChoosesTheTrack() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        inSettings {
+            settingsRow(menuItem("Preferred Language")).tap()
+            let japanese = app.buttons["Japanese"]
+            XCTAssertTrue(japanese.waitForExistence(timeout: 5), "Japanese not offered")
+            tapMenuItem(japanese)
+        }
+        openPlayer("Sample Gamma")
+        XCTAssertTrue(audioMenu.waitForExistence(timeout: 10))
+        waitForAudio("Japanese")
+    }
+
     // MARK: Chapters
 
     private var chaptersMenu: XCUIElement { app.buttons["Chapters"] }

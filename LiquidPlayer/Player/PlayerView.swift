@@ -39,6 +39,7 @@ struct PlayerView: View {
     @AppStorage(PlayerSettings.swipeBrightnessKey) private var swipeBrightness = true
     @AppStorage(PlayerSettings.swipeVolumeKey) private var swipeVolume = true
     @AppStorage(PlayerSettings.doubleTapSkipKey) private var doubleTapSkip = true
+    @AppStorage(PlayerSettings.preferredAudioLanguageKey) private var preferredAudioLanguage = PlayerSettings.fileDefaultLanguage
 
     /// The control the current one-finger swipe drives, and its value when
     /// the swipe began.
@@ -181,6 +182,7 @@ struct PlayerView: View {
     // MARK: Playlist
 
     private func startController() {
+        controller.preferredAudioLanguages = PlayerSettings.preferredAudioLanguages(preferredAudioLanguage)
         #if DEBUG
         controller.start(autoplay: DebugTestHooks.autoplay)
         #else
@@ -325,6 +327,10 @@ struct PlayerView: View {
 
                     if !controller.chapters.isEmpty {
                         chaptersMenu
+                    }
+
+                    if !controller.audioTracks.isEmpty || controller.videoTracks.count > 1 {
+                        tracksMenu
                     }
 
                     if controller.canPictureInPicture || controller.isPictureInPictureActive {
@@ -480,6 +486,39 @@ struct PlayerView: View {
                     }
                 }
             }
+    }
+
+    /// The audio tracks, with their channels and codec, and the video
+    /// tracks when there is more than one.
+    private var tracksMenu: some View {
+        let audio = controller.audioTracks
+        let video = controller.videoTracks
+        let playing = audio.firstIndex(where: \.isSelected).map { audio[$0].title(number: $0 + 1) }
+        return Image(systemName: "speaker.wave.2")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Audio", isEnabled: showControls, accessibilityValue: playing,
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    var sections = [trackSection("Audio", audio)]
+                    if video.count > 1 { sections.append(trackSection("Video", video)) }
+                    return sections
+                }
+            }
+    }
+
+    private func trackSection(_ title: String, _ tracks: [MediaTrack]) -> UIMenu {
+        UIMenu(title: title, options: .displayInline, children: tracks.enumerated().map { index, track in
+            let item = ControlMenu.choice(track.title(number: index + 1), isOn: track.isSelected) {
+                controller.selectTrack(track)
+            }
+            item.subtitle = track.detail
+            return item
+        })
     }
 
     private func skipSegmentButton(_ segment: SkippableSegment) -> some View {

@@ -14,6 +14,15 @@ struct SettingsView: View {
     @AppStorage(PlayerSettings.swipeBrightnessKey) private var swipeBrightness = true
     @AppStorage(PlayerSettings.swipeVolumeKey) private var swipeVolume = true
     @AppStorage(PlayerSettings.doubleTapSkipKey) private var doubleTapSkip = true
+    @AppStorage(PlayerSettings.preferredAudioLanguageKey) private var preferredAudioLanguage = PlayerSettings.fileDefaultLanguage
+    @AppStorage(PlayerSettings.spatializeStereoKey) private var spatializeStereo = true
+
+    /// The languages offered, in alphabetical order of their names.
+    private var audioLanguages: [(code: String, name: String)] {
+        PlayerSettings.audioLanguageChoices
+            .map { (code: $0, name: Locale.current.localizedString(forLanguageCode: $0) ?? $0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     var body: some View {
         NavigationStack {
@@ -39,6 +48,21 @@ struct SettingsView: View {
                     Text("Videos You Have Started")
                 } footer: {
                     Text("Positions are saved either way, so changing this later still finds your place.")
+                }
+
+                Section {
+                    Picker("Preferred Language", selection: $preferredAudioLanguage) {
+                        Text("File’s Default").tag(PlayerSettings.fileDefaultLanguage)
+                        Text("Device Language").tag(PlayerSettings.deviceLanguage)
+                        ForEach(audioLanguages, id: \.code) { language in
+                            Text(language.name).tag(language.code)
+                        }
+                    }
+                    Toggle("Spatialize Stereo", isOn: $spatializeStereo)
+                } header: {
+                    Text("Audio")
+                } footer: {
+                    Text("When a video has audio in more than one language, this one plays; otherwise the file’s default does. With headphones that support Spatial Audio, multichannel audio is spatialized; Spatialize Stereo does the same for mono and stereo in MP4, MOV and M4V videos.")
                 }
 
                 Section {
