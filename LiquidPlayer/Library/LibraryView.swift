@@ -63,7 +63,7 @@ struct LibraryView: View {
         }
         .fileImporter(
             isPresented: $showFileImporter,
-            allowedContentTypes: [.movie],
+            allowedContentTypes: VideoFiles.types,
             allowsMultipleSelection: true
         ) { result in
             if case .success(let urls) = result {
@@ -93,6 +93,14 @@ struct LibraryView: View {
                 .navigationTransition(.zoom(sourceID: request.video.id, in: zoom))
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .onOpenURL { url in
+            // A video opened in Liquid Player from another app or from Files.
+            Task {
+                guard let video = await library.openExternal(url) else { return }
+                playing = nil
+                open(video)
+            }
+        }
         .confirmationDialog(
             resumeChoice.map { "“\($0.video.title)”" } ?? "",
             isPresented: Binding(get: { resumeChoice != nil }, set: { if !$0 { resumeChoice = nil } }),

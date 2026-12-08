@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import LiquidPlayer
 
 @Suite("Network stream addresses and HLS qualities")
@@ -61,5 +62,37 @@ struct StreamTests {
         #expect(HLSPlaylist.variants(in: "#EXTM3U\n#EXTINF:2,\na.ts\n").isEmpty)
         #expect(StreamQuality.choices(from: Array(variants.prefix(1))).isEmpty)
         #expect(HLSPlaylist.variants(in: "<html>").isEmpty)
+    }
+}
+
+@Suite("File types")
+struct FileTypeTests {
+    /// Every extension the app plays, as the library lists them.
+    static let videoExtensions = ["mp4", "m4v", "mov", "3gp", "3g2", "mkv", "webm", "avi", "divx", "flv", "f4v", "wmv",
+                                  "asf", "ts", "m2ts", "mts", "ogv", "rm", "rmvb", "vob", "mpg", "mpeg", "m2v", "mxf",
+                                  "dv", "wtv", "nsv", "amv", "evo"]
+
+    @Test(arguments: videoExtensions)
+    func videoExtensionsAreMovies(_ ext: String) throws {
+        let type = try #require(UTType(filenameExtension: ext))
+        #expect(!type.isDynamic, "\(ext) has no declared type")
+        #expect(VideoFiles.isVideo(URL(filePath: "/x/clip.\(ext)")), "\(ext) is \(type.identifier)")
+    }
+
+    @Test func subtitleFilesHaveDeclaredTypesForThePicker() {
+        let extensions = SubtitleFiles.textExtensions.union(SubtitleFiles.bitmapExtensions)
+        for ext in extensions {
+            let type = UTType(filenameExtension: ext)
+            #expect(type != nil && type?.isDynamic == false, "\(ext) has no declared type")
+        }
+        #expect(PlayerView.subtitleTypes.count >= extensions.count - 2, "a type per extension, some shared")
+        #expect(PlayerView.subtitleTypes.allSatisfy { !$0.isDynamic })
+    }
+
+    @Test func theAppOpensMovies() throws {
+        let types = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]])
+        let contentTypes = types.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
+        #expect(contentTypes.contains("public.movie"))
+        #expect(Bundle.main.object(forInfoDictionaryKey: "LSSupportsOpeningDocumentsInPlace") as? Bool == true)
     }
 }

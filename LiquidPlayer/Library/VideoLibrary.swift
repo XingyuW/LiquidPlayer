@@ -38,8 +38,7 @@ final class VideoLibrary {
         )) ?? []
 
         videos = urls.compactMap { url -> VideoItem? in
-            guard let type = UTType(filenameExtension: url.pathExtension),
-                  type.conforms(to: .movie) else { return nil }
+            guard VideoFiles.isVideo(url) else { return nil }
             let values = try? url.resourceValues(forKeys: keys)
             guard values?.isRegularFile ?? true else { return nil }
             return VideoItem(
@@ -77,13 +76,16 @@ final class VideoLibrary {
         await ingest(temporary, move: true)
     }
 
-    /// Copies or moves files into the library on a background thread.
-    func ingest(_ urls: [URL], move: Bool) async {
-        guard !urls.isEmpty else { return }
+    /// Copies or moves files into the library on a background thread, and
+    /// returns the names they were given.
+    @discardableResult
+    func ingest(_ urls: [URL], move: Bool) async -> [String] {
+        guard !urls.isEmpty else { return [] }
         isImporting = true
         let folder = self.folder
 
-        let failed = await Task.detached(priority: .userInitiated) { () -> [String] in
+        let (added, failed) = await Task.detached(priority: .userInitiated) { () -> ([String], [String]) in
+            var added: [String] = []
             var failed: [String] = []
             let fm = FileManager.default
             for url in urls {
@@ -96,11 +98,12 @@ final class VideoLibrary {
                     } else {
                         try fm.copyItem(at: url, to: destination)
                     }
+                    added.append(destination.lastPathComponent)
                 } catch {
                     failed.append(url.lastPathComponent)
                 }
             }
-            return failed
+            return (added, failed)
         }.value
 
         if !failed.isEmpty {
@@ -108,6 +111,22 @@ final class VideoLibrary {
         }
         isImporting = false
         reload()
+        return added
+    }
+
+    /// A video another app asked Liquid Player to open (Open in, Share, or a
+    /// tap in Files). One already in the library plays where it is; any
+    /// other is copied in first. Nil when it isn't a video or can't be copied.
+    func openExternal(_ url: URL) async -> VideoItem? {
+        guard url.isFileURL, VideoFiles.isVideo(url) else {
+            importError = "“\(url.lastPathComponent)” isn’t a video Liquid Player can open."
+            return nil
+        }
+        let inLibrary = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+            == folder.resolvingSymlinksInPath().standardizedFileURL
+        let name = inLibrary ? url.lastPathComponent : await ingest([url], move: false).first
+        reload()
+        return videos.first { $0.fileName == name }
     }
 
     /// Returns "name.mp4", or "name 2.mp4" etc. if that name is taken.

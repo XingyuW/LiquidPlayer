@@ -245,4 +245,32 @@ struct VideoLibraryTests {
         #expect(library.importError == nil)
         #expect(library.isImporting == false)
     }
+
+    /// A video another app opens in Liquid Player.
+    @Test func videosOpenedFromOtherAppsAreCopiedInOrPlayedWhereTheyAre() async throws {
+        let library = VideoLibrary()
+        let outside = URL.temporaryDirectory.appending(path: "OpenExternal-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+
+        let source = outside.appending(path: "From Files.mp4")
+        try DebugTestHooks.writeVideo(to: source, seconds: 1, type: .mp4, seed: 3)
+        let copied = try #require(await library.openExternal(source))
+        defer { library.delete(copied) }
+        #expect(copied.url.deletingLastPathComponent().standardizedFileURL.path
+            == library.folder.standardizedFileURL.path, "copied into the library")
+        #expect(copied.title.hasPrefix("From Files"))
+        #expect(FileManager.default.fileExists(atPath: source.path(percentEncoded: false)), "the original stays")
+
+        // One already in the library is not copied again.
+        let count = library.videos.count
+        let again = try #require(await library.openExternal(copied.url))
+        #expect(again.url.lastPathComponent == copied.url.lastPathComponent)
+        #expect(library.videos.count == count)
+
+        let text = outside.appending(path: "notes.txt")
+        try Data("hi".utf8).write(to: text)
+        #expect(await library.openExternal(text) == nil)
+        #expect(library.importError != nil)
+    }
 }

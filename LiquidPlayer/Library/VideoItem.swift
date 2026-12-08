@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// A video file stored in the app's Documents folder.
 struct VideoItem: Identifiable, Hashable {
@@ -9,6 +10,19 @@ struct VideoItem: Identifiable, Hashable {
     var id: URL { url }
     var title: String { url.deletingPathExtension().lastPathComponent }
     var fileName: String { url.lastPathComponent }
+}
+
+/// The files the library lists, imports and opens for other apps.
+enum VideoFiles {
+    /// Types taken besides movies: the system declares ASF (Windows Media)
+    /// as a container for sound or video, not as a movie.
+    static let otherTypes: [UTType] = [UTType("com.microsoft.advanced-systems-format")].compactMap { $0 }
+    static var types: [UTType] { [.movie] + otherTypes }
+
+    static func isVideo(_ url: URL) -> Bool {
+        guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
+        return types.contains { type.conforms(to: $0) }
+    }
 }
 
 /// Formats seconds as m:ss or h:mm:ss.
