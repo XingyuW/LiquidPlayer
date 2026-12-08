@@ -665,6 +665,29 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertFalse(delay.waitForExistence(timeout: 2), "timing panel did not close")
     }
 
+    func testScreenshotIsSavedToPhotos() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Gamma")
+        let screenshot = app.buttons["Screenshot"]
+        XCTAssertTrue(screenshot.waitForExistence(timeout: 10))
+        tap(screenshot) { self.app.buttons["Take Screenshot with Subtitles"].exists }
+        XCTAssertTrue(app.buttons["Take Screenshot"].exists)
+        tapMenuItem(app.buttons["Take Screenshot with Subtitles"])
+
+        // The first save asks for permission to add to Photos (once per install).
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        let toast = app.staticTexts["Toast"]
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline, !toast.exists {
+            if allow.exists { allow.tap() }
+            usleep(200_000)
+        }
+        XCTAssertTrue(toast.exists, "no confirmation after taking a screenshot")
+        XCTAssertEqual(toast.label, "Screenshot with Subtitles Saved to Photos")
+    }
+
     // MARK: Chapters
 
     private var chaptersMenu: XCUIElement { app.buttons["Chapters"] }

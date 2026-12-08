@@ -55,6 +55,10 @@ struct PlayerView: View {
     /// The subtitle timing panel.
     @State private var isAdjustingTiming = false
     @State private var isPickingSubtitles = false
+    /// A short message shown at the top, such as a saved screenshot.
+    @State private var toast: String?
+    @State private var toastTask: Task<Void, Never>?
+    @State private var isCapturing = false
 
     /// The control the current one-finger swipe drives, and its value when
     /// the swipe began.
@@ -164,6 +168,19 @@ struct PlayerView: View {
                 // top and bottom, which show the change as it is made.
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .transition(.opacity)
+            }
+
+            if let toast {
+                Text(toast)
+                    .font(.headline)
+                    .padding(.horizontal, 22)
+                    .frame(height: 50)
+                    .glassEffect(.regular, in: .capsule)
+                    .accessibilityIdentifier("Toast")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 90)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .fileImporter(isPresented: $isPickingSubtitles, allowedContentTypes: Self.subtitleTypes,
@@ -389,6 +406,8 @@ struct PlayerView: View {
                     }
 
                     subtitlesMenu
+
+                    screenshotMenu
 
                     if controller.canPictureInPicture || controller.isPictureInPictureActive {
                         pictureInPictureButton
@@ -653,6 +672,66 @@ struct PlayerView: View {
         })
         items.append(UIMenu(title: "", options: .displayInline, children: actions))
         return items
+    }
+
+    // MARK: Screenshots
+
+    private var screenshotMenu: some View {
+        Image(systemName: "camera")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Screenshot", isEnabled: showControls && !isCapturing,
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    [
+                        UIAction(title: "Take Screenshot", image: UIImage(systemName: "camera")) { _ in
+                            takeScreenshot(withSubtitles: false)
+                        },
+                        UIAction(title: "Take Screenshot with Subtitles", image: UIImage(systemName: "captions.bubble")) { _ in
+                            takeScreenshot(withSubtitles: true)
+                        },
+                    ]
+                }
+            }
+    }
+
+    /// Captures the frame showing, with the subtitles showing at that
+    /// moment if asked, and saves it to Photos.
+    private func takeScreenshot(withSubtitles: Bool) {
+        let primary = withSubtitles ? controller.subtitles.primaryCues : []
+        let secondary = withSubtitles ? controller.subtitles.secondaryCues : []
+        let style = subtitleStyle
+        isCapturing = true
+        Task {
+            defer { isCapturing = false }
+            guard let frame = await controller.engine.currentFrame(withSubtitles: withSubtitles) else {
+                showToast(Screenshot.Failure.noFrame.message)
+                return
+            }
+            let image = Screenshot.compose(frame: frame, primary: primary, secondary: secondary, style: style)
+            do {
+                try await Screenshot.saveToPhotos(image)
+                showToast(withSubtitles ? "Screenshot with Subtitles Saved to Photos" : "Screenshot Saved to Photos")
+            } catch let failure as Screenshot.Failure {
+                showToast(failure.message)
+            } catch {
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.smooth(duration: 0.25)) { toast = message }
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.4)) { toast = nil }
+        }
     }
 
     private func skipSegmentButton(_ segment: SkippableSegment) -> some View {
