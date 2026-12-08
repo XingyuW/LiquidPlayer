@@ -16,7 +16,24 @@ Xcode 26 or later on a Mac, and an iPad (or the iPad simulator) running iPadOS 2
 
 Videos can be imported from the Files app or from Photos with the **+** button, dragged onto the library from another app in Split View, or copied in with Finder (select the iPad in Finder, open the Files tab, and drop videos onto Liquid Player). Imported files live in the app's Documents folder, which also appears in the Files app under On My iPad.
 
-MP4, M4V, MOV and 3GP play with AVFoundation. MKV, AVI, WebM and other containers play with VLCKit (see below). A file neither engine can open shows "Can't Play This Video". iPadOS has no built-in type for `.mkv`, so `Info.plist` declares one (`org.matroska.mkv`, conforming to `public.movie`, under `UTImportedTypeDeclarations`). Without it, MKV files would not be listed and the Files picker would grey them out.
+MP4, M4V, MOV and 3GP play with AVFoundation. MKV, AVI, WebM and other containers play with VLCKit (see below). A file neither engine can open shows "Can't Play This Video".
+
+iPadOS has no built-in type for many of the containers VLCKit plays, so `Info.plist` declares them under `UTImportedTypeDeclarations`, each conforming to `public.movie`: MKV and MK3D, WebM, AVI and DivX, FLV and F4V, WMV, MPEG transport streams (TS, M2TS, MTS), Ogg video, RealMedia, VOB, M2V, MXF, WTV and DVR-MS, NSV, AMV and EVO. Without them those files would not be listed and the Files picker would grey them out. An imported declaration is ignored when iPadOS already declares that identifier, so each one has its own identifier rather than adding extensions to a system type. ASF is the exception: iPadOS declares it (`com.microsoft.advanced-systems-format`) but not as a movie, so `VideoFiles` lists it beside `public.movie`. The subtitle formats get declared types too, so the subtitle picker offers them.
+
+`CFBundleDocumentTypes` lists Liquid Player as a viewer for movies, so other apps' share sheets and the Files app's Open In offer it. A video opened that way is copied into the library and played; one already in the library's folder plays where it is. Something that is not a video shows an error instead.
+
+## Network streams
+
+**+ > Open Network Stream…** plays an address instead of a file: an HLS playlist (`.m3u8`), a video file on the web, or an RTSP, RTMP, UDP, SRT, MMS, SMB, FTP or SFTP address. An address without a scheme is taken as https. `NetworkStream` (`Player/Streams.swift`) checks the address. http and https go to AVFoundation first (with VLCKit as the fallback) when the name ends in nothing, a native extension or `.m3u8`; every other scheme and extension goes to VLCKit.
+
+- **Quality.** For an HLS stream played by AVFoundation, the player reads the multivariant playlist (`HLSPlaylist`) and, when it offers two or more picture heights, shows a Quality menu: Auto, or a height such as 720p with the best bit rate offered at that height. Choosing a height sets AVPlayer's `preferredMaximumResolution` and `preferredPeakBitRate`; AVPlayer then switches variants by itself. The menu's value says what is playing now ("Auto · 1080p"). VLCKit streams get no Quality menu.
+- **Subtitles.** The stream's own subtitle and caption renditions (WebVTT, CEA-608) are listed in the Subtitles menu, and AVPlayer draws them. They do not follow the subtitle style or timing settings, and only one shows at a time. Subtitle files cannot be added to a stream.
+- Streams are not added to the library and their position is not saved. A live stream has no length, so it cannot be scrubbed.
+- Screenshots of an AVFoundation stream come from its decoded frames (`AVPlayerItemVideoOutput`), because the image generator reads only files. Seek previews are not available for streams.
+
+## AirPlay and external displays
+
+AVFoundation playback allows external playback: choosing an Apple TV in the AirPlay menu, or connecting a display with HDMI or USB-C, is meant to send the video itself to that screen (`allowsExternalPlayback`, `usesExternalPlaybackWhileExternalScreenIsActive`) while the iPad shows "Playing on Another Screen" in place of the picture. VLCKit has no separate external output, so for VLCKit playback the display shows what iPadOS mirrors from the iPad. Neither has been checked with real hardware; the simulator has no AirPlay receivers or external screens.
 
 Library cards get their thumbnail and duration from the same engine that plays the file (`VideoMetadataLoader`): AVFoundation for the native containers, with VLCKit as the fallback if AVFoundation cannot read one, and VLCKit for the rest. The card frame is 3 s in, or 10% in for videos shorter than 30 s. VLCKit reads at most two files at a time, so a large library does not start dozens of libVLC decoders at once.
 
@@ -45,7 +62,7 @@ The player's Picture Size button (the aspect-ratio icon next to the speed) sets 
 
 Both engines support all of it. The geometry lives in `VideoFraming` and `VideoZoom` and is unit tested. The choices apply to the open video and reset when the player closes.
 
-The speed and Picture Size menus are UIKit menu buttons laid over the glass labels (`ControlMenu`): SwiftUI's `Menu` does not report when it opens or closes, so the controls' 3 s auto-hide used to fade them, and the open menu with them, while a choice was being made. The controls now stay up while a menu is open and the timer restarts when it closes.
+The speed and Picture Size menus are UIKit menu buttons laid over the glass labels (`ControlMenu`): SwiftUI's `Menu` does not report when it opens or closes, so the controls' 3 s auto-hide used to fade them, and the open menu with them, while a choice was being made. The controls now stay up while a menu is open and the timer restarts when it closes. A closed menu is never replaced while the player redraws: its items are built from the current state as it opens (`UIDeferredMenuElement.uncached`), and an open menu is replaced only when what it shows changes.
 
 ## Background playback
 
@@ -88,6 +105,7 @@ There is no detection from the picture or the sound, so a file without chapters,
 
 - `AVFoundationEngine` (AVPlayer) for `.mp4`, `.m4v`, `.mov`, `.3gp` and `.3g2`. This keeps hardware decoding, HDR and AirPlay video for the formats iPadOS supports.
 - `VLCKitEngine` (libVLC) for every other extension, and as the fallback when AVFoundation reports one of the native containers as unplayable (for example an MP4 holding a codec iPadOS does not decode).
+- For network streams, http and https addresses with no extension, a native one or `.m3u8` go to AVFoundation (VLCKit as the fallback); everything else goes to VLCKit, which plays them without reading them first (its parser reads only local files).
 
 `PlaybackRouting` makes that choice. When the fallback takes over, the player view swaps in the new engine's video view.
 
@@ -169,6 +187,7 @@ The camera button takes a **Screenshot**, or a **Screenshot with Subtitles** dra
 | `App/LiquidPlayerApp.swift` | App entry, audio session |
 | `Library/VideoLibrary.swift` | File storage, import, delete, resume positions |
 | `Library/LibraryView.swift` | Grid, search, import menu, empty state |
+| `Library/VideoItem.swift` | A library video or a stream, and the file types the library lists |
 | `Library/VideoCard.swift` | Thumbnail card with glass duration badge |
 | `Library/VideoMetadata.swift` | Card thumbnail and duration from AVFoundation or VLCKit |
 | `Player/PlayerController.swift` | Player state and rules (resume, skip, scrubbing, fallback) |
@@ -179,7 +198,8 @@ The camera button takes a **Screenshot**, or a **Screenshot with Subtitles** dra
 | `Player/SeekPreview.swift` | Coalesced requests for the seek preview frame |
 | `Player/SwipeControl.swift` | What a swipe controls, and how far it moves |
 | `Player/GestureFeedback.swift` | The gesture indicator, screen brightness and system volume |
-| `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing, and keeps an open menu still while the player redraws |
+| `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing, builds its items as it opens, and keeps an open menu still while the player redraws |
+| `Player/Streams.swift` | Network stream addresses, HLS multivariant playlists and the Quality choices |
 | `Player/MediaTracks.swift` | Audio and video tracks, their titles, and matching languages |
 | `Player/Screenshot.swift` | Draws subtitles onto a frame and adds it to Photos |
 | `Subtitles/SubtitleCue.swift` | A cue: its time, styled text runs and placement |
@@ -207,8 +227,8 @@ The camera button takes a **Screenshot**, or a **Screenshot with Subtitles** dra
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; how swipes are decided and how far they move; when an open control menu is replaced; track titles, channel names and language matching, applying the preferred language once per video; and both engines reading and switching audio tracks in generated files (English stereo and Japanese 5.1 AAC in MP4 and MKV, ALAC in MOV, 7.1); every subtitle file format (styles, placement, encodings, format detection, sidecar names); the subtitle controller (preferred and second languages, timing, which cues show, tracks libVLC draws); both engines listing and reading Timed Text tracks in a generated MP4, libVLC keeping the chosen track after the file ends and scaling its text; and MKV subtitle tracks written byte by byte (SubRip, ASS styles, compressed blocks, clusters of unknown size, picture tracks).
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the Audio menu and the Preferred Language setting, the Subtitles menu with a second language, subtitle timing, saving a screenshot to Photos, the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), AVFoundation reading the chapter track of a generated MP4; the seek preview's request coalescing, and preview frames from both engines; how swipes are decided and how far they move; when an open control menu is replaced; track titles, channel names and language matching, applying the preferred language once per video; and both engines reading and switching audio tracks in generated files (English stereo and Japanese 5.1 AAC in MP4 and MKV, ALAC in MOV, 7.1); every subtitle file format (styles, placement, encodings, format detection, sidecar names); the subtitle controller (preferred and second languages, timing, which cues show, tracks libVLC draws); both engines listing and reading Timed Text tracks in a generated MP4, libVLC keeping the chosen track after the file ends and scaling its text; and MKV subtitle tracks written byte by byte (SubRip, ASS styles, compressed blocks, clusters of unknown size, picture tracks); stream addresses, titles and routing, HLS playlist reading and the Quality choices; every declared video and subtitle file type, and the document types; opening a video from another app (copied in, or played where it is); and both engines playing a local HLS stream (`DebugHLSServer`), AVFoundation limiting it to 180p and taking a screenshot from its frames.
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, swiping to seek and double-tapping to skip (and both turned off), the Audio menu and the Preferred Language setting, the Subtitles menu with a second language, subtitle timing, saving a screenshot to Photos, opening a network stream (a bad address, then a local HLS stream with the Quality menu), the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
@@ -222,13 +242,14 @@ The unit tests empty the app's Documents folder and its saved resume positions i
 
 ### DEBUG-only test hooks
 
-`Support/DebugTestHooks.swift` is wrapped in `#if DEBUG`, and the two places that call it (`LiquidPlayerApp.init` and `PlayerView`'s `onAppear`) are too, so a Release build contains none of it and behaves exactly as before. The UI tests pass these launch arguments:
+`Support/DebugTestHooks.swift` and `Support/DebugHLSServer.swift` are wrapped in `#if DEBUG`, and the two places that call it (`LiquidPlayerApp.init` and `PlayerView`'s `onAppear`) are too, so a Release build contains none of it and behaves exactly as before. The UI tests pass these launch arguments:
 
 | Argument | Effect (DEBUG builds only) |
 | --- | --- |
 | `-UITestResetLibrary` | Deletes every file in Documents and clears saved resume positions and settings before the library loads. |
 | `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). Sample Alpha has four chapters: Intro (0:00), Part One (0:10), Part Two (0:30) and End Credits (0:50). Sample Gamma has two audio tracks, English stereo (the default) and Japanese 5.1, two Timed Text subtitle tracks (English and French, a cue every 10 s) and a Spanish subtitle file beside it, `Sample Gamma.es.srt`. The videos are generated once and cached in `Library/Caches/UITestSeed-4`, so the first seeded launch is slow. |
 | `-UITestNoAutoplay` | The player opens paused at the resume position instead of starting playback. |
+| `-UITestServeHLS` | Serves a 12 s HLS stream at `http://127.0.0.1:8765/master.m3u8` with `DebugHLSServer`: two variants (640×360 at 900 kbps and 320×180 at 250 kbps) in 2 s fragmented MP4 segments, written with AVAssetWriter and served with Network.framework, so nothing is installed. |
 
 To check that Release is unaffected, build with `-configuration Release` and confirm that `strings` on the app binary finds no `UITest` text.
 
