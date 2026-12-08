@@ -28,6 +28,7 @@ The gear button in the library opens Settings (`Settings/SettingsView.swift`, st
 - **Videos You Have Started**: Resume Where I Left Off (the default), Always Start from the Beginning, or Ask Each Time, which offers "Resume from m:ss" or "Start from the Beginning" when a started video is opened. Positions are saved whatever the choice, so switching back still finds your place.
 
 - **Play Next Video Automatically** (off by default): when a video ends, open the next one in the playlist.
+- **Skip Intros Automatically** and **Skip Credits Automatically** (both off by default): see below.
 
 The resume position is saved when the player closes and also when the app goes to the background, so a video left in the background keeps its place if the system ends the app.
 
@@ -70,6 +71,14 @@ The **Playback Order** menu in the top bar has Repeat Off, All or One, Shuffle, 
 
 Shuffle keeps the current video and plays the rest in a random order; turning it off goes back to the library order from the same video. Changing video saves the old one's place, opens the new one at its saved place when the resume setting is Resume Where I Left Off (from the start otherwise), and keeps the playback speed. The playlist logic is `Player/PlaybackQueue.swift`.
 
+## Chapters, intros and credits
+
+A file with chapters (an MP4 or MOV chapter track, read by AVFoundation; MKV and the other libVLC formats, read by libVLC once the file is playing) gets a **Chapters** menu in the top bar. It lists each chapter with its start time, ticks the one playing, and jumps to the one chosen.
+
+A chapter whose name marks it as an intro (Intro, Introduction, Opening, OP, Recap, Previously, Prologue) or as end credits (Credits, Ending, ED, Outro, Epilogue, Closing) gets a **Skip Intro** or **Skip Credits** button at the bottom right while it plays, whether or not the other controls are showing (the S key does the same). Skipping credits that run to the end counts as the video ending, so Repeat and Play Next carry on as usual. With the Settings for automatic skipping on, each intro or credits segment is skipped as it starts, once: going back into it plays it.
+
+There is no detection from the picture or the sound, so a file without chapters, or with chapters named otherwise, gets no skip button. The rules are in `Player/Chapters.swift`.
+
 ## Playback engines
 
 `PlayerController` keeps the player's rules (resume position, restart at the end, skip limits, scrubbing) and drives a `PlaybackEngine`:
@@ -107,6 +116,7 @@ Known differences from the AVFoundation engine:
 | `Player/PlayerView.swift` | Full screen player with glass controls, pinch zoom and pan |
 | `Player/VideoFraming.swift` | Scaling, forced aspect ratio and zoom geometry |
 | `Player/PlaybackQueue.swift` | The playlist: Previous and Next, Repeat, Shuffle and what happens at the end |
+| `Player/Chapters.swift` | Chapters, and the intros and credits found from their names |
 | `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing |
 | `Settings/PlayerSettings.swift` | Setting keys, skip lengths, resume behaviour and the start decision |
 | `Settings/SettingsView.swift` | The Settings screen |
@@ -124,8 +134,8 @@ Known differences from the AVFoundation engine:
 
 There are two test targets, both in the shared **LiquidPlayer** scheme:
 
-- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice).
-- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the unsupported-file error, and delete from the context menu.
+- `LiquidPlayerTests` (Swift Testing, hosted in the app): `formatTime`, `VideoLibrary.uniqueDestination`, resume progress rules, `reload` and `ingest`; `PlayerController` against a fake engine (resume window, restart at the end, skip clamping, scrubbing, the fallback engine); `PlaybackRouting`; `VLCKitEngine` running real libVLC on short H.264 clips generated during the test (duration, progress, resume before play, seeking, the end, playing again after the end, and rejecting a file that is not media); `VideoMetadataLoader` reading a card's duration and frame through AVFoundation and through VLCKit (including an MP4 renamed `.mkv`, the thumbnail's shape, a file that is not video, and the two-at-a-time limit); `VideoFraming` and `VideoZoom` (view size for each scaling and ratio in both orientations, zoom limits, and how far a zoomed picture can pan); how each engine is told to draw Fit, Fill and Stretch; and `PlaybackQueue` (moving through the playlist, wrapping with Repeat All, a seeded shuffle, and the end-of-video choice); chapters and intro and credit segments (finding them from names, the current chapter, skipping, automatic skipping once, credits that finish the video), and AVFoundation reading the chapter track of a generated MP4.
+- `LiquidPlayerUITests` (XCTest UI tests): empty state, seeded library and search, player transport and speed, picture size and pinch zoom, resume, the skip-length and resume settings, Previous and Next through the library, Play Next and Repeat One at the end of a video, the Chapters menu with Skip Intro and Skip Credits, automatic intro skipping, the unsupported-file error, and delete from the context menu.
 
 Run them from the command line (replace `<UDID>` with an iPadOS 26+ iPad simulator from `xcrun simctl list devices available`):
 
@@ -144,11 +154,11 @@ The unit tests empty the app's Documents folder and its saved resume positions i
 | Argument | Effect (DEBUG builds only) |
 | --- | --- |
 | `-UITestResetLibrary` | Deletes every file in Documents and clears saved resume positions and settings before the library loads. |
-| `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). The videos are generated once and cached in `Library/Caches/UITestSeed`, so the first seeded launch is slow. |
+| `-UITestSeedVideos` | If Documents is empty, adds three small generated H.264 videos (`Sample Alpha.mp4`, `Sample Beta.mov`, `Sample Gamma.mp4`) and two fake files (`Unsupported Clip.avi`, `Broken Clip.mkv`). Sample Alpha has four chapters: Intro (0:00), Part One (0:10), Part Two (0:30) and End Credits (0:50). The videos are generated once and cached in `Library/Caches/UITestSeed-2`, so the first seeded launch is slow. |
 | `-UITestNoAutoplay` | The player opens paused at the resume position instead of starting playback. |
 
 To check that Release is unaffected, build with `-configuration Release` and confirm that `strings` on the app binary finds no `UITest` text.
 
 ## Keyboard (with a hardware keyboard)
 
-Space plays or pauses, the left and right arrows skip back and forward (10 seconds unless changed in Settings), Command-Left and Command-Right go to the previous and next video, and Escape closes the player.
+Space plays or pauses, the left and right arrows skip back and forward (10 seconds unless changed in Settings), Command-Left and Command-Right go to the previous and next video, S skips an intro or credits, and Escape closes the player.
