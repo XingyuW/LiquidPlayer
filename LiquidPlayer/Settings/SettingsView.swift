@@ -8,6 +8,8 @@ struct SettingsView: View {
     @AppStorage(PlayerSettings.skipForwardKey) private var skipForward = PlayerSettings.defaultSkip
     @AppStorage(PlayerSettings.resumeBehaviorKey) private var resumeBehavior = ResumeBehavior.resume
     @AppStorage(PlayerSettings.playNextKey) private var playNext = false
+    @AppStorage(PlayerSettings.autoSkipIntroKey) private var autoSkipIntro = false
+    @AppStorage(PlayerSettings.autoSkipCreditsKey) private var autoSkipCredits = false
 
     var body: some View {
         NavigationStack {
@@ -27,6 +29,15 @@ struct SettingsView: View {
                     Text("Playlist")
                 } footer: {
                     Text("The player goes through the library in the order shown, or the search results if you searched. Repeat and Shuffle are in the player’s Playback Order menu.")
+                }
+
+                Section {
+                    Toggle("Skip Intros Automatically", isOn: $autoSkipIntro)
+                    Toggle("Skip Credits Automatically", isOn: $autoSkipCredits)
+                } header: {
+                    Text("Intros and Credits")
+                } footer: {
+                    Text("Found from chapter names such as “Intro”, “Opening” or “End Credits”. When these are off, the player shows a Skip Intro or Skip Credits button instead.")
                 }
 
                 Section {

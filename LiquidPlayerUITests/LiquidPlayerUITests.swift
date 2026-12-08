@@ -462,6 +462,56 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(restarted, "Repeat One did not start Sample Beta again (at \(elapsedLabel() ?? "?"))")
     }
 
+    // MARK: Chapters
+
+    private var chaptersMenu: XCUIElement { app.buttons["Chapters"] }
+
+    /// Sample Alpha (60 s) has the chapters Intro 0–10, Part One 10–30,
+    /// Part Two 30–50 and End Credits 50–60.
+    func testChaptersMenuAndSkipButtons() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Alpha")
+        waitForTitle("Sample Alpha")
+
+        let skipIntro = app.buttons["Skip Intro"]
+        XCTAssertTrue(skipIntro.waitForExistence(timeout: 10), "no Skip Intro button during the intro")
+        skipIntro.tap()
+        waitForElapsed(10)
+        XCTAssertFalse(skipIntro.exists, "Skip Intro still showing after the intro")
+        XCTAssertEqual(chaptersMenu.value as? String, "Part One")
+
+        let endCredits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'End Credits'")).firstMatch
+        tap(chaptersMenu) { endCredits.exists }
+        tapMenuItem(endCredits)
+        waitForElapsed(50)
+        XCTAssertEqual(chaptersMenu.value as? String, "End Credits")
+
+        // Credits that run to the end finish the video.
+        let skipCredits = app.buttons["Skip Credits"]
+        XCTAssertTrue(skipCredits.waitForExistence(timeout: 5), "no Skip Credits button during the credits")
+        skipCredits.tap()
+        waitForElapsed(59)
+        XCTAssertTrue(playButton.exists)
+    }
+
+    func testIntroIsSkippedAutomaticallyWhenSetToBe() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos"]
+        app.launch()
+        inSettings {
+            let toggle = app.switches["Skip Intros Automatically"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            toggle.switches.firstMatch.tap()
+            XCTAssertEqual(toggle.value as? String, "1")
+        }
+        openPlayer("Sample Alpha")
+        // Playback starts in the intro and jumps to Part One at 0:10.
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, (elapsedSeconds() ?? 0) < 10 { usleep(100_000) }
+        XCTAssertGreaterThanOrEqual(elapsedSeconds() ?? 0, 10, "the intro was not skipped")
+        XCTAssertFalse(app.buttons["Skip Intro"].exists)
+    }
+
     // MARK: 8e Unsupported file
 
     func testUnsupportedFileShowsErrorWithoutCrashing() {

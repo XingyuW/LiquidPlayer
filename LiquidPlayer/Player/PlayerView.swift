@@ -33,6 +33,8 @@ struct PlayerView: View {
     @AppStorage(PlayerSettings.playNextKey) private var playNext = false
     @AppStorage(PlayerSettings.repeatKey) private var storedRepeat = PlaybackQueue<VideoItem>.Repeat.off.rawValue
     @AppStorage(PlayerSettings.shuffleKey) private var storedShuffle = false
+    @AppStorage(PlayerSettings.autoSkipIntroKey) private var autoSkipIntro = false
+    @AppStorage(PlayerSettings.autoSkipCreditsKey) private var autoSkipCredits = false
 
     private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -82,6 +84,12 @@ struct PlayerView: View {
             // buttons leaves them dead after it is turned back on.
             controls
                 .opacity(showControls ? 1 : 0)
+
+            // Shown while an intro or credits play, whether or not the other
+            // controls are showing, like a streaming app's.
+            if let segment = controller.activeSegment {
+                skipSegmentButton(segment)
+            }
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)
@@ -132,6 +140,7 @@ struct PlayerView: View {
         #else
         controller.start()
         #endif
+        controller.autoSkip = PlayerSettings.autoSkipKinds(intro: autoSkipIntro, credits: autoSkipCredits)
         nowPlaying = NowPlayingSession(
             controller: controller, title: video.title,
             skipBackward: Double(skipBackward), skipForward: Double(skipForward),
@@ -265,6 +274,10 @@ struct PlayerView: View {
 
                     playbackOrderMenu
 
+                    if !controller.chapters.isEmpty {
+                        chaptersMenu
+                    }
+
                     if controller.canPictureInPicture || controller.isPictureInPictureActive {
                         pictureInPictureButton
                     }
@@ -394,6 +407,51 @@ struct PlayerView: View {
                 ControlMenu.choice("Play Next Automatically", isOn: playNext) { playNext.toggle() },
             ]),
         ]
+    }
+
+    private var chaptersMenu: some View {
+        let current = controller.currentChapterIndex
+        return Image(systemName: "list.bullet.rectangle")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .glassEffect(.regular, in: .circle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(showControls)
+            .overlay {
+                ControlMenu(accessibilityLabel: "Chapters", isEnabled: showControls,
+                            accessibilityValue: current.map { controller.chapters[$0].title },
+                            onOpen: menuOpened, onClose: menuClosed) {
+                    controller.chapters.enumerated().map { index, chapter in
+                        let item = ControlMenu.choice(chapter.title, isOn: index == current) {
+                            controller.goToChapter(index)
+                        }
+                        item.subtitle = formatTime(chapter.start)
+                        return item
+                    }
+                }
+            }
+    }
+
+    private func skipSegmentButton(_ segment: SkippableSegment) -> some View {
+        Button {
+            controller.skipActiveSegment()
+        } label: {
+            Label(segment.buttonTitle, systemImage: "forward.fill")
+                .font(.headline)
+                .padding(.horizontal, 22)
+                .frame(height: 50)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .keyboardShortcut("s", modifiers: [])
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(.trailing, 28)
+        // Above the scrubber when the controls show; lower when they don't.
+        .padding(.bottom, showControls ? 110 : 40)
+        .transition(.opacity)
+        .animation(.smooth(duration: 0.3), value: showControls)
     }
 
     private func choose<Value>(_ keyPath: WritableKeyPath<VideoFraming, Value>, _ value: Value) {
