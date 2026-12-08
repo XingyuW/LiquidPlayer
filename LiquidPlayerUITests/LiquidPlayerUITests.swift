@@ -85,6 +85,15 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTFail("tapping \(button) had no effect", file: file, line: line)
     }
 
+    /// Taps a menu item once it can take the tap. A menu's items exist as
+    /// soon as it starts opening, but a tap during the opening animation is
+    /// lost and leaves the menu open.
+    private func tapMenuItem(_ item: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let hittable = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: item)
+        wait(for: [hittable], timeout: 5)
+        item.tap()
+    }
+
     private func pausePlayback() {
         XCTAssertTrue(pauseButton.waitForExistence(timeout: 10), "player did not start playing")
         tap(pauseButton) { self.playButton.exists }
@@ -196,7 +205,7 @@ final class LiquidPlayerUITests: XCTestCase {
         speedMenu.tap()
         let option = app.buttons["1.5×"]
         XCTAssertTrue(option.waitForExistence(timeout: 5), "speed options did not appear")
-        option.tap()
+        tapMenuItem(option)
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1.5×'"), object: speedMenu)
         XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed,
                        "speed is \(speedMenu.value ?? "nil"), expected 1.5×")
@@ -223,7 +232,7 @@ final class LiquidPlayerUITests: XCTestCase {
     /// Opens the Picture Size menu (revealing the controls first) and picks `option`.
     private func choosePicture(_ option: String, expect value: String, file: StaticString = #filePath, line: UInt = #line) {
         tap(pictureMenu, until: { self.app.buttons[option].exists }, file: file, line: line)
-        app.buttons[option].tap()
+        tapMenuItem(app.buttons[option], file: file, line: line)
         waitForPictureValue(value, file: file, line: line)
     }
 
@@ -240,7 +249,7 @@ final class LiquidPlayerUITests: XCTestCase {
         // Stretch takes the screen's shape, so the ratios are greyed out.
         tap(pictureMenu) { self.app.buttons["16:9"].exists }
         XCTAssertFalse(app.buttons["16:9"].isEnabled)
-        app.buttons["Fit"].tap()
+        tapMenuItem(app.buttons["Fit"])
         waitForPictureValue("Fit, 4:3")
 
         // Pinch once the controls have faded, so no finger lands on a button.
@@ -252,7 +261,7 @@ final class LiquidPlayerUITests: XCTestCase {
 
         // Reset Zoom appears only while zoomed.
         tap(pictureMenu) { self.app.buttons["Reset Zoom"].exists }
-        app.buttons["Reset Zoom"].tap()
+        tapMenuItem(app.buttons["Reset Zoom"])
         waitForPictureValue("Fit, 4:3")
         tap(pictureMenu) { self.app.buttons["Fit"].exists }
         XCTAssertFalse(app.buttons["Reset Zoom"].exists)
@@ -324,7 +333,7 @@ final class LiquidPlayerUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.tap()
         let choice = app.buttons[option]
         XCTAssertTrue(choice.waitForExistence(timeout: 5), "\(option) not offered", file: file, line: line)
-        choice.tap()
+        tapMenuItem(choice, file: file, line: line)
     }
 
     func testSkipLengthsFollowSettings() {
@@ -427,7 +436,7 @@ final class LiquidPlayerUITests: XCTestCase {
         target.press(forDuration: 1.2)
         let menuDelete = app.buttons["Delete"]
         XCTAssertTrue(menuDelete.waitForExistence(timeout: 5), "context menu has no Delete")
-        menuDelete.tap()
+        tapMenuItem(menuDelete)
 
         // Confirmation is shown and nothing is deleted yet.
         let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sample Beta' AND label BEGINSWITH 'Delete'")).firstMatch
