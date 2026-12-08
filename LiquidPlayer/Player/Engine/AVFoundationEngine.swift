@@ -16,6 +16,8 @@ final class AVFoundationEngine: PlaybackEngine {
     private var previewGenerator: AVAssetImageGenerator?
     /// The file's group of alternative audio tracks, if it has one.
     private var audioGroup: AVMediaSelectionGroup?
+    /// Turns off the item's subtitle tracks once it lists them.
+    private var subtitleTrackObservation: NSKeyValueObservation?
 
     init() {
         // The file's default tracks play unless the player chooses others,
@@ -53,6 +55,16 @@ final class AVFoundationEngine: PlaybackEngine {
         item.allowedAudioSpatializationFormats = PlayerSettings.spatializeStereo(.standard)
             ? .monoStereoAndMultichannel : .multichannel
         player.replaceCurrentItem(with: item)
+        // The player draws subtitles itself. Subtitle tracks outside a media
+        // selection group (as many tools write them) are drawn by AVPlayer
+        // while they are enabled, so they are turned off as they appear.
+        subtitleTrackObservation = item.observe(\.tracks, options: [.initial, .new]) { item, _ in
+            DispatchQueue.main.async {
+                for track in item.tracks where [.subtitle, .closedCaption].contains(track.assetTrack?.mediaType) {
+                    track.isEnabled = false
+                }
+            }
+        }
 
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 4),
@@ -86,9 +98,11 @@ final class AVFoundationEngine: PlaybackEngine {
 
     // MARK: Tracks
 
-    /// The audio and video tracks of `item`. Alternative audio tracks (in
-    /// one group, as multi-language files have them) are chosen through
-    /// media selection; other tracks by turning them on and off.
+    /// The audio, video and text subtitle tracks of `item`. Alternative
+    /// audio tracks (in one group, as multi-language files have them) are
+    /// chosen through media selection; other tracks by turning them on and
+    /// off. Subtitles are drawn by the player, so AVPlayer is told to show
+    /// none.
     func readTracks(of item: AVPlayerItem) async -> [MediaTrack] {
         let asset = item.asset
         let audio = await Self.describe((try? await asset.loadTracks(withMediaType: .audio)) ?? [], kind: .audio)
@@ -109,7 +123,32 @@ final class AVFoundationEngine: PlaybackEngine {
         } else {
             result += audio
         }
-        return result + video
+        if let legible = try? await asset.loadMediaSelectionGroup(for: .legible) {
+            item.select(nil, in: legible)
+        }
+        return result + video + (await Self.subtitleTracks(of: asset))
+    }
+
+    /// The text subtitle tracks the player can read and draw.
+    private static func subtitleTracks(of asset: AVAsset) async -> [MediaTrack] {
+        var result: [MediaTrack] = []
+        for type in [AVMediaType.text, .subtitle] {
+            for track in (try? await asset.loadTracks(withMediaType: type)) ?? [] {
+                let (language, code, formats) = (try? await track.load(.extendedLanguageTag, .languageCode,
+                                                                       .formatDescriptions)) ?? (nil, nil, [])
+                guard let format = formats.first,
+                      let name = EmbeddedSubtitleReader.formatName(CMFormatDescriptionGetMediaSubType(format)) else { continue }
+                result.append(MediaTrack(id: "subtitle:\(track.trackID)", kind: .subtitle, name: nil,
+                                         language: language ?? code, codec: name, isSelected: false))
+            }
+        }
+        return result
+    }
+
+    func subtitleCues(for track: MediaTrack) async -> [SubtitleCue]? {
+        guard let asset = player.currentItem?.asset, track.id.hasPrefix("subtitle:"),
+              let trackID = CMPersistentTrackID(track.id.dropFirst("subtitle:".count)) else { return nil }
+        return (try? await EmbeddedSubtitleReader.cues(in: asset, trackID: trackID)) ?? []
     }
 
     /// Tracks as the menu lists them, each chosen by turning it on.
@@ -156,6 +195,7 @@ final class AVFoundationEngine: PlaybackEngine {
             item.select(group.options[index], in: group)
             return
         }
+        guard track.kind != .subtitle else { return }
         let mediaType: AVMediaType = track.kind == .audio ? .audio : .video
         for playerTrack in item.tracks where playerTrack.assetTrack?.mediaType == mediaType {
             playerTrack.isEnabled = "track:\(playerTrack.assetTrack?.trackID ?? 0)" == track.id
@@ -221,6 +261,7 @@ final class AVFoundationEngine: PlaybackEngine {
         endObserver = nil
         previewGenerator?.cancelAllCGImageGeneration()
         previewGenerator = nil
+        subtitleTrackObservation = nil
         player.replaceCurrentItem(with: nil)
     }
 
@@ -263,6 +304,18 @@ final class AVFoundationEngine: PlaybackEngine {
 
     func setPictureInPicture(_ active: Bool) {
         if active { pictureInPicture?.start() } else { pictureInPicture?.stop() }
+    }
+
+    /// The exact frame at the playhead, at full size, from its own image
+    /// generator. AVPlayer draws no subtitles (the player does), so there are
+    /// none in it either way.
+    func currentFrame(withSubtitles: Bool) async -> CGImage? {
+        guard let asset = player.currentItem?.asset else { return nil }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return try? await generator.image(at: player.currentTime()).image
     }
 
     private func tick(_ time: CMTime) {

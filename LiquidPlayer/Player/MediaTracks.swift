@@ -1,10 +1,12 @@
 import Foundation
 
-/// One audio or video track of the open media, as an engine reports it.
+/// One audio, video or subtitle track of the open media, as an engine
+/// reports it.
 struct MediaTrack: Identifiable, Equatable, Hashable {
     enum Kind: String {
         case audio
         case video
+        case subtitle
     }
 
     /// The engine's own identifier for the track.
@@ -17,7 +19,7 @@ struct MediaTrack: Identifiable, Equatable, Hashable {
     var language: String?
     /// Audio channels, when the engine knows them.
     var channels: Int?
-    /// A short codec name, such as "AAC" or "ALAC".
+    /// A short codec or format name, such as "AAC", "ALAC" or "PGS".
     var codec: String?
     var isSelected: Bool
 

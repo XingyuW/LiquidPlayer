@@ -48,12 +48,44 @@ protocol PlaybackEngine: AnyObject {
     /// Plays `track` (one from `.tracksChanged`) instead of the other
     /// tracks of its kind.
     func selectTrack(_ track: MediaTrack)
+
+    // MARK: Subtitles
+
+    /// Every cue of an embedded text subtitle track, for the player to draw.
+    /// Nil when only the engine can read the track, which it then draws
+    /// itself when asked with `showSubtitles`.
+    func subtitleCues(for track: MediaTrack) async -> [SubtitleCue]?
+
+    /// Draws these subtitle tracks itself (none for an empty list), the
+    /// first as the main subtitles and a second one as secondary subtitles.
+    func showSubtitles(_ tracks: [MediaTrack])
+
+    /// Shows the subtitles the engine draws `seconds` late (negative: early).
+    func setSubtitleDelay(_ seconds: Double)
+
+    /// The size of the subtitles the engine draws, 1 being its default.
+    func setSubtitleScale(_ scale: Double)
+
+    /// Adds a picture-based subtitle file (PGS, VobSub). Its track is then
+    /// reported with the media's own. False when the engine cannot show it.
+    func addSubtitleFile(_ url: URL) -> Bool
+
+    /// The frame showing now, at the video's size. With `withSubtitles`,
+    /// the subtitles the engine draws itself are in it when the engine
+    /// can include them.
+    func currentFrame(withSubtitles: Bool) async -> CGImage?
 }
 
 extension PlaybackEngine {
     func setPictureInPicture(_ active: Bool) {}
     func previewImage(at seconds: Double, width: CGFloat) async -> CGImage? { nil }
     func selectTrack(_ track: MediaTrack) {}
+    func subtitleCues(for track: MediaTrack) async -> [SubtitleCue]? { nil }
+    func showSubtitles(_ tracks: [MediaTrack]) {}
+    func setSubtitleDelay(_ seconds: Double) {}
+    func setSubtitleScale(_ scale: Double) {}
+    func addSubtitleFile(_ url: URL) -> Bool { false }
+    func currentFrame(withSubtitles: Bool) async -> CGImage? { nil }
 }
 
 /// How an engine draws the picture into its video view.
@@ -80,8 +112,8 @@ enum PlaybackEvent: Equatable {
     /// The file's chapters, once the engine has read them. Not sent for a
     /// file without chapters.
     case chaptersChanged([Chapter])
-    /// The media's audio and video tracks, once the engine has read them,
-    /// with the ones playing selected.
+    /// The media's audio, video and subtitle tracks, once the engine has
+    /// read them, with the ones playing selected.
     case tracksChanged([MediaTrack])
 }
 

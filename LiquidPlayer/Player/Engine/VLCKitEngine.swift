@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 import VLCKit
 
@@ -30,8 +31,14 @@ final class VLCKitEngine: PlaybackEngine {
     /// libVLC lists chapters only once the media is open; it is asked on
     /// each poll until it has, for the first few seconds.
     private var chapterPollsLeft = 20
-    /// How many tracks were last reported; libVLC adds them as it finds them.
-    private var reportedTrackCount = 0
+    /// The tracks last reported; libVLC adds them as it finds them.
+    private var reportedTrackIDs: [String] = []
+    /// The subtitle tracks the player wants libVLC to draw.
+    private var shownSubtitleIDs: [String] = []
+    /// The subtitle size asked for (1 is libVLC's own), and the size of the
+    /// view libVLC draws in, which together give the scale libVLC is told.
+    private var subtitleScale: Double = 1
+    private var viewSize: CGSize = .zero
 
     /// How long to wait for VLC to read the file's tracks and length before
     /// letting playback decide.
@@ -43,6 +50,9 @@ final class VLCKitEngine: PlaybackEngine {
 
     func load(_ url: URL) async throws -> Double {
         guard let media = VLCMedia(url: url) else { throw PlaybackError.unsupportedFormat }
+        // The player lists subtitle files beside the video itself and draws
+        // the text ones; libVLC would otherwise load and draw them too.
+        media.addOption(":no-sub-autodetect-file")
         let status = await VLCParseRequest.parse(media, timeout: parseTimeout)
 
         let playable = media.tracksInformation.contains { $0.type == .video || $0.type == .audio }
@@ -152,6 +162,10 @@ final class VLCKitEngine: PlaybackEngine {
     /// view before resizing it, and setting the old shape first made libVLC
     /// draw that one while paused and drop the new one.
     func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize) {
+        if viewSize != size {
+            viewSize = size
+            applySubtitleScale()
+        }
         let aspect: String? = switch gravity {
         case .stretch where size.width >= 1 && size.height >= 1:
             "\(Int(size.width.rounded())):\(Int(size.height.rounded()))"
@@ -203,10 +217,12 @@ final class VLCKitEngine: PlaybackEngine {
     // MARK: Tracks
 
     private func reportTracksIfChanged() {
-        let audio = player.audioTracks, video = player.videoTracks
-        guard audio.count + video.count != reportedTrackCount else { return }
-        reportedTrackCount = audio.count + video.count
-        onEvent?(.tracksChanged(audio.map { Self.track($0, kind: .audio) } + video.map { Self.track($0, kind: .video) }))
+        let audio = player.audioTracks, video = player.videoTracks, text = player.textTracks
+        let ids = (audio + video + text).map(\.trackId)
+        guard ids != reportedTrackIDs else { return }
+        reportedTrackIDs = ids
+        onEvent?(.tracksChanged(audio.map { Self.track($0, kind: .audio) } + video.map { Self.track($0, kind: .video) }
+            + text.map { Self.track($0, kind: .subtitle) }))
     }
 
     private static func track(_ track: VLCMediaPlayer.Track, kind: MediaTrack.Kind) -> MediaTrack {
@@ -250,6 +266,16 @@ final class VLCKitEngine: PlaybackEngine {
         case "VP90": return "VP9"
         case "VP80": return "VP8"
         case "mp4v": return "MPEG-4"
+        case "subt": return "Text"
+        case "ssa ": return "ASS"
+        case "tx3g": return "Timed Text"
+        case "wvtt", "webv": return "WebVTT"
+        case "ttml": return "TTML"
+        case "bdpg", "pgs ": return "PGS"
+        case "spu ", "spub": return "VobSub"
+        case "dvbs": return "DVB"
+        case "xsub": return "XSUB"
+        case "cc1 ", "c608", "c708": return "Closed Captions"
         default: return nil
         }
     }
@@ -260,8 +286,112 @@ final class VLCKitEngine: PlaybackEngine {
     }
 
     func selectTrack(_ track: MediaTrack) {
+        guard track.kind != .subtitle else { return }
         let tracks = track.kind == .audio ? player.audioTracks : player.videoTracks
         tracks.first { $0.trackId == track.id }?.isSelectedExclusively = true
+    }
+
+    // MARK: Subtitles
+
+    /// The text tracks of MKV and WebM files are read by the player, which
+    /// draws them itself with its own styles; libVLC draws the rest
+    /// (picture-based tracks, and text in other containers).
+    func subtitleCues(for track: MediaTrack) async -> [SubtitleCue]? {
+        guard let url, let index = player.textTracks.firstIndex(where: { $0.trackId == track.id }) else { return nil }
+        let language = track.language
+        return await Task.detached(priority: .userInitiated) {
+            Self.matroskaCues(in: url, subtitleIndex: index, language: language)
+        }.value
+    }
+
+    /// libVLC lists a Matroska file's subtitle tracks in the file's order
+    /// (tracks it is given later come after them), so the track at `index`
+    /// is the file's subtitle track at `index`, if their languages agree.
+    nonisolated static func matroskaCues(in url: URL, subtitleIndex index: Int, language: String?) -> [SubtitleCue]? {
+        guard MatroskaSubtitleReader.isMatroska(url),
+              let tracks = try? MatroskaSubtitleReader.tracks(in: url), index < tracks.count else { return nil }
+        let track = tracks[index]
+        if let language, let other = track.language,
+           TrackLanguage.normalized(language) != TrackLanguage.normalized(other) {
+            return nil
+        }
+        return (try? MatroskaSubtitleReader.cues(in: url, track: track.number)) ?? nil
+    }
+
+    func showSubtitles(_ tracks: [MediaTrack]) {
+        shownSubtitleIDs = tracks.map(\.id)
+        applySubtitleSelection()
+    }
+
+    /// libVLC 4 shows a second selected track as secondary subtitles.
+    private func applySubtitleSelection() {
+        let available = player.textTracks
+        let wanted = shownSubtitleIDs.compactMap { id in available.first { $0.trackId == id } }
+        let selected = available.filter(\.isSelected).map(\.trackId)
+        guard selected != wanted.map(\.trackId) else { return }
+        if wanted.isEmpty {
+            player.deselectAllTextTracks()
+        } else {
+            player.selectTextTracks(wanted)
+        }
+    }
+
+    /// The text size libVLC is told (1 is its own).
+    var subtitleFontScale: Float { player.currentSubTitleFontScale }
+
+    /// The text tracks libVLC is drawing.
+    var selectedSubtitleIDs: [String] {
+        player.textTracks.filter(\.isSelected).map(\.trackId)
+    }
+
+    func setSubtitleDelay(_ seconds: Double) {
+        let microseconds = Int((seconds * 1_000_000).rounded())
+        if player.currentVideoSubTitleDelay != microseconds { player.currentVideoSubTitleDelay = microseconds }
+    }
+
+    func setSubtitleScale(_ scale: Double) {
+        subtitleScale = scale
+        applySubtitleScale()
+    }
+
+    /// libVLC sizes its text from the height of the view, so in portrait it
+    /// would be larger than in landscape (and than the subtitles the player
+    /// draws, sized from the shorter side); it is scaled down to match.
+    private func applySubtitleScale() {
+        let portrait = viewSize.height > viewSize.width && viewSize.width > 0
+        let value = Float(subtitleScale * (portrait ? viewSize.width / viewSize.height : 1))
+        if player.currentSubTitleFontScale != value { player.currentSubTitleFontScale = value }
+    }
+
+    func addSubtitleFile(_ url: URL) -> Bool {
+        player.addPlaybackSlave(url, type: .subtitle, enforce: false) == 0
+    }
+
+    /// libVLC's snapshot of the picture it shows, which includes the
+    /// subtitles it draws. Without them, while it is drawing some, the frame
+    /// comes from its thumbnailer instead, which decodes the file separately.
+    func currentFrame(withSubtitles: Bool) async -> CGImage? {
+        if !withSubtitles, !selectedSubtitleIDs.isEmpty, let url, let media = VLCMedia(url: url) {
+            let size = player.videoSize
+            let time = (player.time.value?.doubleValue ?? 0) / 1000
+            return await VLCThumbnailRequest.thumbnail(of: media, at: time, width: size.width, height: size.height,
+                                                       timeout: .seconds(5))
+        }
+        let file = URL.temporaryDirectory.appending(path: "snapshot-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        player.saveVideoSnapshot(at: file.path(percentEncoded: false), withWidth: 0, andHeight: 0)
+        // libVLC writes the file from its own thread when the next picture
+        // is shown; while paused, stepping a frame would move the video, so
+        // the wait is long enough for the picture it already has.
+        for _ in 0..<60 {
+            if let data = try? Data(contentsOf: file), let source = CGImageSourceCreateWithData(data as CFData, nil),
+               CGImageSourceGetStatus(source) == .statusComplete,
+               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                return image
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return nil
     }
 
     private func poll() {
@@ -280,6 +410,10 @@ final class VLCKitEngine: PlaybackEngine {
             }
             if chapterPollsLeft > 0 { readChapters() }
             reportTracksIfChanged()
+            // libVLC turns on a file's default subtitles by itself, each time
+            // it opens the file (again after playing to the end); the
+            // player's choice stands until it says otherwise.
+            applySubtitleSelection()
             if let ms = player.time.value?.doubleValue {
                 onEvent?(.tick(time: ms / 1000, isPlaying: state == .playing))
             }

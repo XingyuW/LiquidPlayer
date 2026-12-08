@@ -13,8 +13,10 @@ import Foundation
 ///   `Unsupported Clip.avi` and `Broken Clip.mkv` (both listed, neither can
 ///   play). Sample Alpha has four chapters: Intro, Part One, Part Two and
 ///   End Credits. Sample Gamma has two audio tracks: English stereo (the
-///   default) and Japanese 5.1. The videos are generated once per install and
-///   cached in Library/Caches/UITestSeed-3.
+///   default) and Japanese 5.1, two subtitle tracks (3GPP Timed Text, English
+///   and French), and a Spanish subtitle file beside it, `Sample Gamma.es.srt`.
+///   The videos are generated once per install and cached in
+///   Library/Caches/UITestSeed-4.
 /// - `-UITestNoAutoplay`: the player opens paused (after seeking to the resume
 ///   position) instead of starting playback, so a test can read the start time
 ///   without racing playback.
@@ -51,6 +53,29 @@ enum DebugTestHooks {
                              TestAudio(language: "jpn", channels: 6, frequency: 660)],
     ]
 
+    /// Subtitle tracks written into a seeded video, by file name. The cues
+    /// change every 10 s, so a test sees the same one for a while.
+    static let sampleSubtitles: [String: [TestSubtitles]] = [
+        "Sample Gamma.mp4": [
+            TestSubtitles(language: "eng", cues: [("English one", 0, 10), ("English two", 10, 20), ("English three", 20, 30)]),
+            TestSubtitles(language: "fra", cues: [("Français un", 0, 10), ("Français deux", 10, 20), ("Français trois", 20, 30)]),
+        ],
+    ]
+
+    /// Subtitle files written beside a seeded video: names and contents.
+    static let sampleSubtitleFiles: [(name: String, text: String)] = [
+        ("Sample Gamma.es.srt", """
+        1
+        00:00:00,000 --> 00:00:15,000
+        Español <i>uno</i>
+
+        2
+        00:00:15,000 --> 00:00:30,000
+        Español dos
+
+        """),
+    ]
+
     static func applyLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) {
         let folder = URL.documentsDirectory
         if arguments.contains(resetArgument) { reset(folder) }
@@ -71,7 +96,7 @@ enum DebugTestHooks {
         let existing = (try? fm.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
         guard existing.filter({ !$0.hasPrefix(".") }).isEmpty else { return }
 
-        let cache = URL.cachesDirectory.appending(path: "UITestSeed-3", directoryHint: .isDirectory)
+        let cache = URL.cachesDirectory.appending(path: "UITestSeed-4", directoryHint: .isDirectory)
         try? fm.createDirectory(at: cache, withIntermediateDirectories: true)
 
         for (index, sample) in samples.enumerated() {
@@ -80,7 +105,8 @@ enum DebugTestHooks {
                 do {
                     try writeVideo(to: cached, seconds: sample.seconds, type: sample.type, seed: index,
                                    chapters: sampleChapters[sample.name] ?? [],
-                                   audio: sampleAudio[sample.name] ?? [])
+                                   audio: sampleAudio[sample.name] ?? [],
+                                   subtitles: sampleSubtitles[sample.name] ?? [])
                 } catch {
                     NSLog("DebugTestHooks: could not write %@: %@", sample.name, String(describing: error))
                     continue
@@ -91,6 +117,16 @@ enum DebugTestHooks {
         for name in unsupportedNames {
             try? Data("This is not a video file.".utf8).write(to: folder.appending(path: name))
         }
+        for file in sampleSubtitleFiles {
+            try? Data(file.text.utf8).write(to: folder.appending(path: file.name))
+        }
+    }
+
+    /// A text subtitle track for `writeVideo`: cues of text, start and end
+    /// in seconds.
+    struct TestSubtitles {
+        var language: String
+        var cues: [(text: String, start: Int, end: Int)]
     }
 
     /// An audio track for `writeVideo`: a tone on every channel.
@@ -107,9 +143,12 @@ enum DebugTestHooks {
     /// times in seconds) as a chapter track if any are given, and `audio`
     /// tracks. Two or more audio tracks are written as alternatives to each
     /// other, the first being the default, as multi-language files are.
+    /// `subtitles` become 3GPP Timed Text tracks, as ffmpeg writes MP4
+    /// subtitles.
     static func writeVideo(to url: URL, seconds: Int, type: AVFileType, seed: Int,
                            chapters: [(title: String, start: Int)] = [],
-                           audio: [TestAudio] = []) throws {
+                           audio: [TestAudio] = [],
+                           subtitles: [TestSubtitles] = []) throws {
         try? FileManager.default.removeItem(at: url)
         let width = 320, height = 180
         let fps: Int32 = 10
@@ -132,6 +171,7 @@ enum DebugTestHooks {
         writer.add(input)
         let chapterTrack = chapters.isEmpty ? nil : try ChapterTrack(writer: writer, video: input)
         let audioTracks = try audio.map { try AudioTrack(writer: writer, spec: $0) }
+        let subtitleTracks = try subtitles.map { try SubtitleTrack(writer: writer, spec: $0) }
         if audioTracks.count > 1 {
             let group = AVAssetWriterInputGroup(inputs: audioTracks.map(\.input), defaultInput: audioTracks[0].input)
             guard writer.canAdd(group) else { throw CocoaError(.fileWriteUnknown) }
@@ -172,6 +212,10 @@ enum DebugTestHooks {
         for track in audioTracks {
             finished.enter()
             track.write(seconds: seconds) { finished.leave() }
+        }
+        for track in subtitleTracks {
+            finished.enter()
+            track.write(length: seconds) { finished.leave() }
         }
         finished.wait()
 
@@ -312,6 +356,113 @@ enum DebugTestHooks {
                 presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: CMTimeScale(Self.sampleRate)),
                 packetDescriptions: nil, sampleBufferOut: &buffer)
             return buffer
+        }
+    }
+
+    /// A 3GPP Timed Text ('tx3g') subtitle track. Gaps between cues are
+    /// filled with empty samples, as MP4 tracks have no holes.
+    private final class SubtitleTrack: @unchecked Sendable {
+        let input: AVAssetWriterInput
+        let format: CMFormatDescription
+        let spec: TestSubtitles
+
+        init(writer: AVAssetWriter, spec: TestSubtitles) throws {
+            self.spec = spec
+            var format: CMFormatDescription?
+            let description = Self.sampleDescription()
+            let status = description.withUnsafeBufferPointer { bytes in
+                CMTextFormatDescriptionCreateFromBigEndianTextDescriptionData(
+                    allocator: nil, bigEndianTextDescriptionData: bytes.baseAddress!, size: bytes.count,
+                    flavor: nil, mediaType: kCMMediaType_Subtitle, formatDescriptionOut: &format)
+            }
+            guard status == noErr, let format else { throw CocoaError(.fileWriteUnknown) }
+            self.format = format
+            input = AVAssetWriterInput(mediaType: .subtitle, outputSettings: nil, sourceFormatHint: format)
+            input.languageCode = spec.language
+            input.expectsMediaDataInRealTime = false
+            guard writer.canAdd(input) else { throw CocoaError(.fileWriteUnknown) }
+            writer.add(input)
+        }
+
+        func write(length: Int, done: @escaping @Sendable () -> Void) {
+            // Cues and the empty samples between them, in order.
+            var samples: [(text: String, start: Int, end: Int)] = []
+            var position = 0
+            for cue in spec.cues.sorted(by: { $0.start < $1.start }) {
+                if cue.start > position { samples.append(("", position, cue.start)) }
+                samples.append(cue)
+                position = cue.end
+            }
+            if position < length { samples.append(("", position, length)) }
+            var next = 0
+            input.requestMediaDataWhenReady(on: DispatchQueue(label: "DebugTestHooks.subtitles")) { [self] in
+                while input.isReadyForMoreMediaData {
+                    guard next < samples.count else {
+                        input.markAsFinished()
+                        done()
+                        return
+                    }
+                    let sample = samples[next]
+                    if let buffer = Self.sample(sample.text, start: sample.start, end: sample.end, format: format) {
+                        input.append(buffer)
+                    }
+                    next += 1
+                }
+            }
+        }
+
+        /// A tx3g sample: the UTF-8 text after its length as a big-endian UInt16.
+        static func sample(_ text: String, start: Int, end: Int, format: CMFormatDescription) -> CMSampleBuffer? {
+            let utf8 = Array(text.utf8)
+            let bytes = [UInt8(utf8.count >> 8), UInt8(utf8.count & 0xFF)] + utf8
+            var block: CMBlockBuffer?
+            CMBlockBufferCreateWithMemoryBlock(
+                allocator: nil, memoryBlock: nil, blockLength: bytes.count, blockAllocator: nil,
+                customBlockSource: nil, offsetToData: 0, dataLength: bytes.count,
+                flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+            guard let block else { return nil }
+            bytes.withUnsafeBytes { raw in
+                _ = CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: block,
+                                                  offsetIntoDestination: 0, dataLength: bytes.count)
+            }
+            var timing = CMSampleTimingInfo(
+                duration: CMTime(value: CMTimeValue(end - start), timescale: 1),
+                presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: 1),
+                decodeTimeStamp: .invalid)
+            var size = bytes.count
+            var buffer: CMSampleBuffer?
+            CMSampleBufferCreateReady(
+                allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1,
+                sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &buffer)
+            return buffer
+        }
+
+        /// The 3GPP 'tx3g' sample description, big-endian: the header,
+        /// display flags, justification, background colour, default text
+        /// box, default style record, and a font table with one font.
+        static func sampleDescription() -> [UInt8] {
+            var bytes: [UInt8] = []
+            func u32(_ value: UInt32) { bytes += withUnsafeBytes(of: value.bigEndian, Array.init) }
+            func u16(_ value: UInt16) { bytes += withUnsafeBytes(of: value.bigEndian, Array.init) }
+            u32(0)                                   // size, filled in below
+            bytes += Array("tx3g".utf8)
+            bytes += [UInt8](repeating: 0, count: 6)  // reserved
+            u16(1)                                   // data reference index
+            u32(0)                                   // display flags
+            bytes += [1, 0xFF]                       // centred, at the bottom
+            u32(0)                                   // background colour (RGBA)
+            u16(0); u16(0); u16(0); u16(0)           // default text box
+            u16(0); u16(0); u16(1)                   // style: start, end, font ID
+            bytes += [0, 18]                         // face, size
+            u32(0xFFFF_FFFF)                         // text colour (RGBA)
+            let font = Array("Sans-Serif".utf8)
+            u32(UInt32(8 + 2 + 2 + 1 + font.count))  // 'ftab' box
+            bytes += Array("ftab".utf8)
+            u16(1); u16(1); bytes += [UInt8(font.count)] + font
+            let size = withUnsafeBytes(of: UInt32(bytes.count).bigEndian, Array.init)
+            bytes.replaceSubrange(0..<4, with: size)
+            return bytes
         }
     }
 
