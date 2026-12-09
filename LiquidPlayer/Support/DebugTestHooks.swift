@@ -17,6 +17,10 @@ import Foundation
 ///   and French), and a Spanish subtitle file beside it, `Sample Gamma.es.srt`.
 ///   The videos are generated once per install and cached in
 ///   Library/Caches/UITestSeed-4.
+/// - `-UITestSeedFolder`: with `-UITestSeedVideos`, also adds a folder,
+///   `Season 1`, holding `Episode 1.mp4` (a copy of Sample Alpha) and an ASS
+///   subtitle file named after it, `Episode 1.ass` ("Folder subtitle" for the
+///   whole minute).
 /// - `-UITestServeHLS`: serves `DebugHLSServer`'s two-variant HLS stream at
 ///   http://127.0.0.1:8765/master.m3u8 while the app runs.
 /// - `-UITestNoAutoplay`: the player opens paused (after seeking to the resume
@@ -27,6 +31,7 @@ enum DebugTestHooks {
     static let seedArgument = "-UITestSeedVideos"
     static let noAutoplayArgument = "-UITestNoAutoplay"
     static let serveHLSArgument = "-UITestServeHLS"
+    static let seedFolderArgument = "-UITestSeedFolder"
     /// The port of the HLS stream `-UITestServeHLS` serves.
     static let hlsPort: UInt16 = 8765
     /// Kept for the life of the app.
@@ -90,6 +95,33 @@ enum DebugTestHooks {
         let folder = URL.documentsDirectory
         if arguments.contains(resetArgument) { reset(folder) }
         if arguments.contains(seedArgument) { seed(folder) }
+        if arguments.contains(seedArgument), arguments.contains(seedFolderArgument) { seedFolder(folder) }
+    }
+
+    /// The folder `-UITestSeedFolder` adds, and what is in it.
+    static let seededFolderName = "Season 1"
+    static let seededFolderSubtitle = """
+    [Script Info]
+    ScriptType: v4.00+
+
+    [V4+ Styles]
+    Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+    Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1
+
+    [Events]
+    Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+    Dialogue: 0,0:00:00.00,0:01:00.00,Default,,0,0,0,,Folder subtitle
+
+    """
+
+    static func seedFolder(_ folder: URL) {
+        let fm = FileManager.default
+        let season = folder.appending(path: seededFolderName, directoryHint: .isDirectory)
+        guard !fm.fileExists(atPath: season.path(percentEncoded: false)) else { return }
+        try? fm.createDirectory(at: season, withIntermediateDirectories: true)
+        let cached = URL.cachesDirectory.appending(path: "UITestSeed-4/Sample Alpha.mp4")
+        try? fm.copyItem(at: cached, to: season.appending(path: "Episode 1.mp4"))
+        try? Data(seededFolderSubtitle.utf8).write(to: season.appending(path: "Episode 1.ass"))
     }
 
     static func reset(_ folder: URL) {

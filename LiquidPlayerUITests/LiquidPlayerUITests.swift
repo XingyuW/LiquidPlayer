@@ -57,6 +57,13 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertEqual(result, .completed, "expected \(count) cards, found \(cards.count)", file: file, line: line)
     }
 
+    private func waitForCards(moreThan count: Int, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in self.cards.count > count }, object: nil)
+        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
+        XCTAssertEqual(result, .completed, "expected more than \(count) cards, found \(cards.count)", file: file, line: line)
+    }
+
     private var closeButton: XCUIElement { app.buttons["Close"] }
     private var playButton: XCUIElement { app.buttons["Play"] }
     private var pauseButton: XCUIElement { app.buttons["Pause"] }
@@ -805,7 +812,9 @@ final class LiquidPlayerUITests: XCTestCase {
     /// Sample Gamma has English and French Timed Text tracks inside the file
     /// (cues change every 10 s) and `Sample Gamma.es.srt` beside it.
     func testSubtitlesMenuShowsTracksAndASecondLanguage() {
-        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        // Sample Gamma.es.srt would show by itself; these start from Off.
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay",
+                               "-showSubtitleFilesAutomatically", "NO"]
         app.launch()
         openPlayer("Sample Gamma")
         XCTAssertTrue(subtitlesMenu.waitForExistence(timeout: 10))
@@ -846,7 +855,9 @@ final class LiquidPlayerUITests: XCTestCase {
     }
 
     func testSubtitleTimingMovesTheCues() {
-        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        // Sample Gamma.es.srt would show by itself; these start from Off.
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay",
+                               "-showSubtitleFilesAutomatically", "NO"]
         app.launch()
         openPlayer("Sample Gamma")
         XCTAssertTrue(subtitlesMenu.waitForExistence(timeout: 10))
@@ -1146,6 +1157,113 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    // MARK: Folders
+
+    /// A folder's card: "Season 1, 1 video" or "Favourites, Empty".
+    private func folderCard(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND (label ENDSWITH 'video' OR label ENDSWITH 'videos' OR label ENDSWITH 'Empty')",
+                                         name + ",")).firstMatch
+    }
+
+    /// A folder copied into the library shows as a card that opens it, and
+    /// a subtitle file beside a video in it shows without choosing it.
+    func testFolderOpensAndItsSubtitleFileShowsByItself() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestSeedFolder", "-UITestNoAutoplay"]
+        app.launch()
+        let season = folderCard("Season 1")
+        XCTAssertTrue(season.waitForExistence(timeout: 15), "no card for the folder")
+        XCTAssertEqual(season.label, "Season 1, 1 video")
+        // Not an exact count: on an iPhone in portrait the folder card pushes
+        // the last video below the screen, where the grid has not made it.
+        waitForCards(moreThan: 1)
+        XCTAssertFalse(card("Episode 1").exists, "a video in a folder is not at the top level")
+
+        // Searching the library finds videos inside folders.
+        let search = app.searchFields["Search videos"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Episode")
+        waitForCardCount(1)
+        XCTAssertTrue(card("Episode 1").exists)
+        search.typeText(XCUIKeyboardKey.delete.rawValue.repeated(7))
+        waitForCards(moreThan: 1)
+        XCTAssertFalse(card("Episode 1").exists)
+
+        season.tap()
+        XCTAssertTrue(app.navigationBars["Season 1"].waitForExistence(timeout: 5), "the folder did not open")
+        waitForCardCount(1)
+        openPlayer("Episode 1")
+        waitForSubtitle("Folder subtitle")
+        closePlayer()
+    }
+
+    func testFoldersAreMadeFilledRenamedAndDeleted() {
+        launch(seeded: true)
+        XCTAssertTrue(card("Sample Beta").waitForExistence(timeout: 15))
+        waitForCardCount(listedTitles.count)
+
+        app.buttons["Add Videos"].tap()
+        let newFolder = app.buttons["New Folder…"]
+        XCTAssertTrue(newFolder.waitForExistence(timeout: 5))
+        tapMenuItem(newFolder)
+        let name = app.alerts["New Folder"].textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "no name field")
+        name.tap()
+        name.typeText("Favourites")
+        sleep(1)
+        app.alerts["New Folder"].buttons["Create"].tap()
+        XCTAssertTrue(folderCard("Favourites").waitForExistence(timeout: 5), "the folder was not made")
+        XCTAssertEqual(folderCard("Favourites").label, "Favourites, Empty")
+
+        // Move a video in from its card's menu.
+        card("Sample Beta").press(forDuration: 1.2)
+        let moveTo = app.buttons["Move to"]
+        XCTAssertTrue(moveTo.waitForExistence(timeout: 5), "the card's menu has no Move to")
+        tapMenuItem(moveTo)
+        let destination = app.buttons["Favourites"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 5), "Move to does not offer the folder")
+        tapMenuItem(destination)
+        waitForCardCount(listedTitles.count - 1)
+        XCTAssertFalse(card("Sample Beta").exists)
+        XCTAssertEqual(folderCard("Favourites").label, "Favourites, 1 video")
+
+        folderCard("Favourites").tap()
+        XCTAssertTrue(app.navigationBars["Favourites"].waitForExistence(timeout: 5))
+        waitForCardCount(1)
+        XCTAssertTrue(card("Sample Beta").exists)
+        app.navigationBars["Favourites"].buttons.element(boundBy: 0).tap()
+
+        // Rename it.
+        XCTAssertTrue(folderCard("Favourites").waitForExistence(timeout: 5))
+        folderCard("Favourites").press(forDuration: 1.2)
+        let rename = app.buttons["Rename…"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        tapMenuItem(rename)
+        let newName = app.alerts["Rename Folder"].textFields.firstMatch
+        XCTAssertTrue(newName.waitForExistence(timeout: 5))
+        // Tap at its end, so every letter of the old name is deleted.
+        newName.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        newName.typeText(XCUIKeyboardKey.delete.rawValue.repeated(12) + "Best")
+        XCTAssertEqual(newName.value as? String, "Best")
+        // The alert moves up as the keyboard comes; let it settle first.
+        sleep(1)
+        app.alerts["Rename Folder"].buttons["Rename"].tap()
+        XCTAssertTrue(folderCard("Best").waitForExistence(timeout: 5), "the folder was not renamed")
+        XCTAssertEqual(folderCard("Best").label, "Best, 1 video")
+
+        // Delete it, and the video in it, after asking.
+        folderCard("Best").press(forDuration: 1.2)
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        tapMenuItem(delete)
+        XCTAssertTrue(app.staticTexts["The folder and the video in it will be removed from this device."]
+            .waitForExistence(timeout: 5))
+        XCTAssertTrue(folderCard("Best").exists, "nothing is deleted before confirming")
+        app.buttons["Delete Folder"].tap()
+        XCTAssertTrue(folderCard("Best").waitForNonExistence(timeout: 5))
+        waitForCardCount(listedTitles.count - 1)
+    }
+
     // MARK: 8f Delete
 
     func testDeleteFromContextMenuAsksThenRemovesCard() {
@@ -1162,7 +1280,7 @@ final class LiquidPlayerUITests: XCTestCase {
         // Confirmation is shown and nothing is deleted yet.
         let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sample Beta' AND label BEGINSWITH 'Delete'")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5), "no confirmation dialog")
-        XCTAssertTrue(app.staticTexts["The file will be removed from this iPad."].exists)
+        XCTAssertTrue(app.staticTexts["The file will be removed from this device."].exists)
         XCTAssertTrue(card("Sample Beta").exists)
 
         let confirm = app.buttons.matching(identifier: "Delete").firstMatch
