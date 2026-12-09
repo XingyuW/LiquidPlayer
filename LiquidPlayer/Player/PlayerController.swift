@@ -44,6 +44,8 @@ final class PlayerController {
     private(set) var tracks: [MediaTrack] = []
     /// Subtitle tracks, the ones showing, and their timing.
     let subtitles = SubtitleController()
+    /// The subtitles drawn into the picture while Picture in Picture shows.
+    @ObservationIgnored private let pictureInPictureSubtitles = PictureInPictureSubtitles()
 
     /// The heights an adaptive (HLS) stream offers, highest first; empty for
     /// files, single-quality streams and engines that can't limit quality.
@@ -151,6 +153,7 @@ final class PlayerController {
     }
 
     func stop() {
+        pictureInPictureSubtitles.stop()
         engine.stop()
         localEngine?.stop()
         isPlaying = false
@@ -348,7 +351,10 @@ final class PlayerController {
             errorMessage = message
         case let .pictureInPicture(possible, active):
             canPictureInPicture = possible
-            isPictureInPictureActive = active
+            if active != isPictureInPictureActive {
+                isPictureInPictureActive = active
+                burnSubtitles(active)
+            }
         case let .chaptersChanged(list):
             chapters = list
             skippableSegments = SkippableSegment.find(in: list)
@@ -358,6 +364,26 @@ final class PlayerController {
             tracks = list.filter { $0.kind != .subtitle }
             subtitles.engineTracksChanged(list.filter { $0.kind == .subtitle })
             applyAudioPreference()
+        }
+    }
+
+    // MARK: Picture in Picture
+
+    /// Picture in Picture shows the video alone, without the subtitles drawn
+    /// over it, so while it shows (and subtitles are on) they are drawn into
+    /// the video's frames, in the style chosen in Settings.
+    private func burnSubtitles(_ active: Bool) {
+        let subtitlesOn = !subtitles.allCues(for: .primary).isEmpty || !subtitles.allCues(for: .secondary).isEmpty
+        guard active, subtitlesOn else {
+            pictureInPictureSubtitles.stop()
+            engine.burnSubtitles(nil) { _ in }
+            return
+        }
+        let burnIn = pictureInPictureSubtitles.burnIn
+        engine.burnSubtitles(burnIn) { [weak self] size in
+            guard let self else { return }
+            pictureInPictureSubtitles.start(time: { [weak self] in self?.currentTime ?? 0 }, subtitles: subtitles,
+                                            style: { PlayerSettings.subtitleStyle(.standard) }, videoSize: { size })
         }
     }
 

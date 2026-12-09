@@ -21,6 +21,7 @@ final class AVFoundationEngine: PlaybackEngine {
     /// alternatives in a group. AVPlayer mixes every enabled track, and
     /// some tools mark all of them enabled, so the others are turned off.
     private var chosenAudioTrack: CMPersistentTrackID?
+    private var burnInTask: Task<Void, Never>?
     /// Turns off the item's subtitle tracks once it lists them.
     private var subtitleTrackObservation: NSKeyValueObservation?
     /// A stream's subtitle choices (HLS renditions), which AVPlayer draws.
@@ -401,6 +402,73 @@ final class AVFoundationEngine: PlaybackEngine {
 
     func setPictureInPicture(_ active: Bool) {
         if active { pictureInPicture?.start() } else { pictureInPicture?.stop() }
+    }
+
+    /// A video composition whose compositor draws the subtitles into each
+    /// frame. Only local files, whose subtitles the player draws (a
+    /// stream's are drawn by AVPlayer into the layer already), and only
+    /// pictures that are not rotated by the file.
+    func burnSubtitles(_ burnIn: SubtitleBurnIn?, prepare: @escaping @MainActor (CGSize) -> Void) {
+        burnInTask?.cancel()
+        burnInTask = nil
+        guard let item = player.currentItem else { return }
+        guard let burnIn, (item.asset as? AVURLAsset)?.url.isFileURL == true else {
+            if item.videoComposition != nil { item.videoComposition = nil }
+            return
+        }
+        burnInTask = Task { [weak self] in
+            guard let (composition, size) = await Self.burnInComposition(for: item.asset, burnIn: burnIn),
+                  await Self.compositionPlays(composition, asset: item.asset, at: item.currentTime()) else { return }
+            // Wait for the window to open (see `LayerPictureInPicture.hasStarted`).
+            let deadline = ContinuousClock.now + .seconds(5)
+            while self?.pictureInPicture?.isActive == true, self?.pictureInPicture?.hasStarted == false,
+                  ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard let self, !Task.isCancelled, player.currentItem === item else { return }
+            let wasPlaying = player.rate > 0
+            prepare(size)
+            item.videoComposition = composition
+            // The new composition can leave the player paused; it plays on.
+            try? await Task.sleep(for: .milliseconds(300))
+            if wasPlaying, player.rate == 0, player.currentItem === item, !Task.isCancelled { player.play() }
+        }
+    }
+
+    /// Whether AVPlayer can show frames through `composition`, tried on a
+    /// muted player of its own. An item whose composition AVPlayer cannot
+    /// run fails for good and stops playing (the simulator runs none), so
+    /// the playing item gets one only after this.
+    static func compositionPlays(_ composition: AVVideoComposition, asset: AVAsset, at time: CMTime) async -> Bool {
+        let item = AVPlayerItem(asset: asset)
+        item.videoComposition = composition
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        item.add(output)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        defer { player.replaceCurrentItem(with: nil) }
+        _ = await player.seek(to: time.isValid ? time : .zero, toleranceBefore: .positiveInfinity, toleranceAfter: .positiveInfinity)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadline {
+            if item.status == .failed { return false }
+            if item.status == .readyToPlay, output.hasNewPixelBuffer(forItemTime: item.currentTime()) { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+
+    static func burnInComposition(for asset: AVAsset, burnIn: SubtitleBurnIn) async -> (AVVideoComposition, CGSize)? {
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let (size, transform, frame) = try? await track.load(.naturalSize, .preferredTransform, .minFrameDuration),
+              let duration = try? await asset.load(.duration),
+              transform.isIdentity, size.width > 0, size.height > 0 else { return nil }
+        var configuration = AVVideoComposition.Configuration()
+        configuration.renderSize = size
+        configuration.frameDuration = frame.isValid && frame.seconds > 0 ? frame : CMTime(value: 1, timescale: 30)
+        configuration.customVideoCompositorClass = SubtitleCompositor.self
+        configuration.instructions = [SubtitleCompositionInstruction(
+            timeRange: CMTimeRange(start: .zero, duration: duration), trackID: track.trackID, burnIn: burnIn)]
+        return (AVVideoComposition(configuration: configuration), size)
     }
 
     /// The exact frame at the playhead, at full size, from its own image

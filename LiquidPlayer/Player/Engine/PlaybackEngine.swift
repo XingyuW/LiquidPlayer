@@ -41,6 +41,12 @@ protocol PlaybackEngine: AnyObject {
     /// it is possible, and when it starts and stops, with `.pictureInPicture`.
     func setPictureInPicture(_ active: Bool)
 
+    /// Draws the subtitles in `burnIn` into the video's frames, so Picture
+    /// in Picture (which shows only the video) shows them; nil stops. Before
+    /// the first frame with them, `prepare` is called with the frames' size
+    /// in pixels, to fill `burnIn` for it. Engines that cannot do nothing.
+    func burnSubtitles(_ burnIn: SubtitleBurnIn?, prepare: @escaping @MainActor (CGSize) -> Void)
+
     /// A frame at `seconds`, at most `width` pixels wide, for the preview
     /// shown while dragging the scrubber. Nil if the engine cannot make one.
     func previewImage(at seconds: Double, width: CGFloat) async -> CGImage?
@@ -91,6 +97,7 @@ protocol PlaybackEngine: AnyObject {
 
 extension PlaybackEngine {
     func setPictureInPicture(_ active: Bool) {}
+    func burnSubtitles(_ burnIn: SubtitleBurnIn?, prepare: @escaping @MainActor (CGSize) -> Void) {}
     func previewImage(at seconds: Double, width: CGFloat) async -> CGImage? { nil }
     func selectTrack(_ track: MediaTrack) {}
     func subtitleCues(for track: MediaTrack) async -> [SubtitleCue]? { nil }

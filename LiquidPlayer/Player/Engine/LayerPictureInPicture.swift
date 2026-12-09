@@ -11,6 +11,10 @@ final class LayerPictureInPicture: NSObject, AVPictureInPictureControllerDelegat
     /// True from the moment Picture in Picture begins to start until it has
     /// stopped, so the video stays on its layer throughout.
     private(set) var isActive = false
+    /// True once the window has finished opening. The item's video
+    /// composition can change only then: changed while it opens, AVKit
+    /// finds the player not ready and closes the window again.
+    private(set) var hasStarted = false
     var isPossible: Bool { controller.isPictureInPicturePossible }
 
     private let controller: AVPictureInPictureController
@@ -36,7 +40,12 @@ final class LayerPictureInPicture: NSObject, AVPictureInPictureControllerDelegat
     /// Called by the delegate methods below (and by tests).
     func setActive(_ active: Bool) {
         isActive = active
+        if !active { hasStarted = false }
         report()
+    }
+
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        MainActor.assumeIsolated { hasStarted = true }
     }
 
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
