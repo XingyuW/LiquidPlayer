@@ -17,6 +17,10 @@ final class AVFoundationEngine: PlaybackEngine {
     private var previewGenerator: AVAssetImageGenerator?
     /// The file's group of alternative audio tracks, if it has one.
     private var audioGroup: AVMediaSelectionGroup?
+    /// The audio track to play when a file's audio tracks are not
+    /// alternatives in a group. AVPlayer mixes every enabled track, and
+    /// some tools mark all of them enabled, so the others are turned off.
+    private var chosenAudioTrack: CMPersistentTrackID?
     /// Turns off the item's subtitle tracks once it lists them.
     private var subtitleTrackObservation: NSKeyValueObservation?
     /// A stream's subtitle choices (HLS renditions), which AVPlayer draws.
@@ -79,11 +83,15 @@ final class AVFoundationEngine: PlaybackEngine {
         // The player draws subtitles itself. Subtitle tracks outside a media
         // selection group (as many tools write them) are drawn by AVPlayer
         // while they are enabled, so they are turned off as they appear.
-        subtitleTrackObservation = item.observe(\.tracks, options: [.initial, .new]) { item, _ in
+        // The same goes for audio tracks outside a group: only the chosen
+        // one stays on.
+        chosenAudioTrack = nil
+        subtitleTrackObservation = item.observe(\.tracks, options: [.initial, .new]) { [weak self] item, _ in
             DispatchQueue.main.async {
                 for track in item.tracks where [.subtitle, .closedCaption].contains(track.assetTrack?.mediaType) {
                     track.isEnabled = false
                 }
+                MainActor.assumeIsolated { self?.playChosenAudio(of: item) }
             }
         }
 
@@ -140,6 +148,17 @@ final class AVFoundationEngine: PlaybackEngine {
                     id: "option:\(index)", kind: .audio, name: nil,
                     language: option.extendedLanguageTag ?? option.locale?.identifier ?? track?.language,
                     channels: track?.channels, codec: track?.codec, isSelected: option == selected))
+            }
+        } else if audio.count > 1 {
+            // Not alternatives: play the first the file enables (or the
+            // first), not all of them together.
+            let chosen = audio.first(where: \.isSelected) ?? audio[0]
+            chosenAudioTrack = CMPersistentTrackID(chosen.id.dropFirst("track:".count))
+            playChosenAudio(of: item)
+            result += audio.map { track in
+                var track = track
+                track.isSelected = track.id == chosen.id
+                return track
             }
         } else {
             result += audio
@@ -242,9 +261,22 @@ final class AVFoundationEngine: PlaybackEngine {
             return
         }
         guard track.kind != .subtitle else { return }
+        if track.kind == .audio, chosenAudioTrack != nil {
+            chosenAudioTrack = CMPersistentTrackID(track.id.dropFirst("track:".count))
+        }
         let mediaType: AVMediaType = track.kind == .audio ? .audio : .video
         for playerTrack in item.tracks where playerTrack.assetTrack?.mediaType == mediaType {
             playerTrack.isEnabled = "track:\(playerTrack.assetTrack?.trackID ?? 0)" == track.id
+        }
+    }
+
+    /// Turns on the chosen audio track of `item` and turns off the others,
+    /// when its audio tracks are not a group of alternatives.
+    private func playChosenAudio(of item: AVPlayerItem) {
+        guard let chosen = chosenAudioTrack, item === player.currentItem else { return }
+        for track in item.tracks where track.assetTrack?.mediaType == .audio {
+            let wanted = track.assetTrack?.trackID == chosen
+            if track.isEnabled != wanted { track.isEnabled = wanted }
         }
     }
 

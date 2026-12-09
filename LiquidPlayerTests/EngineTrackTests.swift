@@ -9,10 +9,10 @@ import Testing
 @MainActor
 @Suite("Engine tracks", .serialized)
 struct EngineTrackTests {
-    private func makeClip(_ type: AVFileType = .mp4, audio: [DebugTestHooks.TestAudio]) throws -> URL {
+    private func makeClip(_ type: AVFileType = .mp4, audio: [DebugTestHooks.TestAudio], grouped: Bool = true) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appending(path: "EngineTrackTests-\(UUID().uuidString).\(type == .mov ? "mov" : "mp4")")
-        try DebugTestHooks.writeVideo(to: url, seconds: 4, type: type, seed: 0, audio: audio)
+        try DebugTestHooks.writeVideo(to: url, seconds: 4, type: type, seed: 0, audio: audio, groupAudio: grouped)
         return url
     }
 
@@ -50,6 +50,41 @@ struct EngineTrackTests {
         let item = try #require(engine.player.currentItem)
         let group = try #require(try await item.asset.loadMediaSelectionGroup(for: .audible))
         #expect(item.currentMediaSelection.selectedMediaOption(in: group) == group.options[1])
+        engine.stop()
+    }
+
+    /// The audio tracks AVPlayer is playing: every enabled one is mixed in.
+    private func playingAudio(_ engine: AVFoundationEngine) async -> [CMPersistentTrackID] {
+        let deadline = ContinuousClock.now + .seconds(8)
+        while engine.player.currentItem?.tracks.contains(where: { $0.assetTrack?.mediaType == .audio }) != true,
+              ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        return (engine.player.currentItem?.tracks ?? [])
+            .filter { $0.assetTrack?.mediaType == .audio && $0.isEnabled }
+            .compactMap { $0.assetTrack?.trackID }
+    }
+
+    /// Audio tracks outside an alternate group, all marked enabled, as some
+    /// tools write them: AVPlayer would play them together. Only one plays,
+    /// only one is ticked, and choosing the other swaps them.
+    @Test func avFoundationPlaysOneOfUngroupedAudioTracks() async throws {
+        let stereo = [DebugTestHooks.TestAudio(language: "und", channels: 2, frequency: 440),
+                      DebugTestHooks.TestAudio(language: "und", channels: 2, frequency: 660)]
+        let url = try makeClip(audio: stereo, grouped: false)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let engine = AVFoundationEngine()
+        let tracksTask = Task { await waitForTracks(engine, audioCount: 2) }
+        _ = try await engine.load(url)
+        let audio = await tracksTask.value.filter { $0.kind == .audio }
+        #expect(audio.count == 2)
+        #expect(audio.map(\.isSelected) == [true, false], "only the first is ticked")
+        let ids = audio.compactMap { CMPersistentTrackID($0.id.dropFirst("track:".count)) }
+        #expect(await playingAudio(engine) == [ids[0]], "only the first plays")
+
+        engine.selectTrack(audio[1])
+        #expect(await playingAudio(engine) == [ids[1]], "the second plays instead")
         engine.stop()
     }
 

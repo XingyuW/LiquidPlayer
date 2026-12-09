@@ -184,12 +184,15 @@ enum DebugTestHooks {
     /// alternating light and dark frames, with `chapters` (titles and start
     /// times in seconds) as a chapter track if any are given, and `audio`
     /// tracks. Two or more audio tracks are written as alternatives to each
-    /// other, the first being the default, as multi-language files are.
+    /// other, the first being the default, as multi-language files are;
+    /// with `groupAudio` false they are left ungrouped and all enabled, as
+    /// some tools write them.
     /// `subtitles` become 3GPP Timed Text tracks, as ffmpeg writes MP4
     /// subtitles.
     static func writeVideo(to url: URL, seconds: Int, type: AVFileType, seed: Int,
                            chapters: [(title: String, start: Int)] = [],
                            audio: [TestAudio] = [],
+                           groupAudio: Bool = true,
                            subtitles: [TestSubtitles] = []) throws {
         try? FileManager.default.removeItem(at: url)
         let width = 320, height = 180
@@ -214,7 +217,7 @@ enum DebugTestHooks {
         let chapterTrack = chapters.isEmpty ? nil : try ChapterTrack(writer: writer, video: input)
         let audioTracks = try audio.map { try AudioTrack(writer: writer, spec: $0) }
         let subtitleTracks = try subtitles.map { try SubtitleTrack(writer: writer, spec: $0) }
-        if audioTracks.count > 1 {
+        if groupAudio, audioTracks.count > 1 {
             let group = AVAssetWriterInputGroup(inputs: audioTracks.map(\.input), defaultInput: audioTracks[0].input)
             guard writer.canAdd(group) else { throw CocoaError(.fileWriteUnknown) }
             writer.add(group)
