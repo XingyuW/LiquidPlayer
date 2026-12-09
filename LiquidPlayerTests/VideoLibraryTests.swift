@@ -139,7 +139,7 @@ struct VideoLibraryTests {
 
     // MARK: reload
 
-    @Test func reloadListsMoviesNewestFirstAndSkipsOthers() throws {
+    @Test func reloadListsMoviesByNameAndSkipsOthers() throws {
         let now = Date()
         try write("old.mp4", created: now.addingTimeInterval(-3 * 86_400))
         try write("middle.mov", created: now.addingTimeInterval(-2 * 86_400))
@@ -152,9 +152,37 @@ struct VideoLibraryTests {
         try FileManager.default.createDirectory(at: documents.appending(path: "Folder.mp4"), withIntermediateDirectories: true)
 
         let library = VideoLibrary()
-        #expect(library.videos.map(\.fileName) == ["new.m4v", "middle.mov", "old.mp4"])
-        #expect(library.videos.map(\.title) == ["new", "middle", "old"])
+        // By name, whenever they were added.
+        #expect(library.videos.map(\.fileName) == ["middle.mov", "new.m4v", "old.mp4"])
+        #expect(library.videos.map(\.title) == ["middle", "new", "old"])
         #expect(library.videos.allSatisfy { $0.fileSize == 5 })
+    }
+
+    /// Videos in a folder, and folders, are in Finder's order: numbers by
+    /// value, case aside, a shorter title first, whatever order they were
+    /// added in.
+    @Test func videosAndFoldersAreInNameAndNumberOrder() throws {
+        let season = documents.appending(path: "Season 1")
+        try FileManager.default.createDirectory(at: season, withIntermediateDirectories: true)
+        for name in ["Season 10", "Season 2", "season 3"] {
+            try FileManager.default.createDirectory(at: documents.appending(path: name), withIntermediateDirectories: true)
+        }
+        let now = Date()
+        let added = ["Show S01E10.mp4", "Show S01E02.mkv", "Show S01E01.mp4", "show s01e03.mov",
+                     "Episode 10.mp4", "Episode 9.mp4", "Episode 1 Part 2.mp4", "Episode 1.mkv", "Bonus.mp4"]
+        for (index, name) in added.enumerated() {
+            // The first written is the newest, so date order would be wrong.
+            _ = try write(name, in: season, created: now.addingTimeInterval(Double(-index) * 3_600))
+        }
+
+        let library = VideoLibrary()
+        #expect(library.videos(in: season).map(\.fileName) == [
+            "Bonus.mp4", "Episode 1.mkv", "Episode 1 Part 2.mp4", "Episode 9.mp4", "Episode 10.mp4",
+            "Show S01E01.mp4", "Show S01E02.mkv", "show s01e03.mov", "Show S01E10.mp4",
+        ])
+        #expect(library.folders(in: library.folder).map(\.name) == ["Season 1", "Season 2", "season 3", "Season 10"])
+        let cover = try #require(library.folders.first { $0.name == "Season 1" }?.coverVideo)
+        #expect(cover.lastPathComponent == "Bonus.mp4", "a folder's card shows its first video")
     }
 
     /// iPadOS has no built-in Matroska type, so the app declares one in

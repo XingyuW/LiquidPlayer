@@ -25,7 +25,7 @@ struct FolderItem: Identifiable, Hashable {
     let url: URL
     /// Videos in it and in the folders inside it.
     let videoCount: Int
-    /// Its newest video, for the card's picture.
+    /// Its first video by name, for the card's picture.
     let coverVideo: URL?
 
     var id: URL { url }

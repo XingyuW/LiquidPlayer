@@ -648,18 +648,32 @@ final class LiquidPlayerUITests: XCTestCase {
                       file: file, line: line)
     }
 
-    /// The library lists Broken Clip, Unsupported Clip, Sample Gamma, Sample
-    /// Beta and Sample Alpha, newest first; the player follows that order.
+    /// The library lists Broken Clip, Sample Alpha, Sample Beta, Sample
+    /// Gamma and Unsupported Clip, by name; the player follows that order.
+    /// Searching for "Sample" and playing from a card's menu makes the three
+    /// samples the playlist, so its end can be checked (the player shows no
+    /// Next on a file it cannot play).
     func testPreviousAndNextFollowTheLibrary() {
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
-        openPlayer("Sample Gamma")
-        waitForTitle("Sample Gamma")
+        let search = app.searchFields["Search videos"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        search.tap()
+        search.typeText("Sample")
+        waitForCardCount(3)
+        let alpha = card("Sample Alpha")
+        scrollClearOfSearchBar(alpha)
+        alpha.press(forDuration: 1.2)
+        let play = app.buttons["Play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "no Play in the card's menu")
+        tapMenuItem(play)
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 10), "player did not open")
+        waitForTitle("Sample Alpha")
         let next = app.buttons["Next Video"], previous = app.buttons["Previous Video"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
 
         tap(next) { self.isShowing("Sample Beta") }
-        tap(next) { self.isShowing("Sample Alpha") }
+        tap(next) { self.isShowing("Sample Gamma") }
         revealControls()
         XCTAssertFalse(next.isEnabled, "Next should be off on the last video")
 
@@ -677,8 +691,8 @@ final class LiquidPlayerUITests: XCTestCase {
         useOneRowTopBar()
         app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
         app.launch()
-        openPlayer("Sample Gamma")        // 30 s
-        waitForTitle("Sample Gamma")
+        openPlayer("Sample Beta")         // 40 s
+        waitForTitle("Sample Beta")
 
         tap(playbackOrderMenu) { self.app.buttons["Play Next Automatically"].exists }
         tapMenuItem(app.buttons["Play Next Automatically"])
@@ -686,14 +700,14 @@ final class LiquidPlayerUITests: XCTestCase {
 
         // Play the last 10 s (play at the very end would start over): the
         // next video opens by itself.
-        for expected in [10, 20] {
+        for expected in [10, 20, 30] {
             app.buttons["Forward 10 Seconds"].tap()
             waitForElapsed(expected)
         }
         tap(playButton) { self.pauseButton.exists }
         let opened = Date().addingTimeInterval(20)
-        while Date() < opened, !isShowing("Sample Beta") { usleep(200_000) }
-        XCTAssertTrue(isShowing("Sample Beta"), "Sample Beta did not open after Gamma ended")
+        while Date() < opened, !isShowing("Sample Gamma") { usleep(200_000) }
+        XCTAssertTrue(isShowing("Sample Gamma"), "Sample Gamma did not open after Beta ended")
 
         // Repeat One plays the same video again instead.
         tap(playbackOrderMenu) { self.app.buttons["Repeat One"].exists }
@@ -701,11 +715,11 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(NSPredicate(format: "value BEGINSWITH 'Repeat One'").evaluate(with: playbackOrderMenu))
         revealControls()
         if pauseButton.exists { tap(pauseButton) { self.playButton.exists } }
-        // Beta started playing when it opened, so the pause lands wherever it
-        // had got to. Skip to its last 10 s (Beta is 40 s): from there it
+        // Gamma started playing when it opened, so the pause lands wherever it
+        // had got to. Skip to its last 10 s (Gamma is 30 s): from there it
         // ends within about 10 s and starts again.
         var position = elapsedSeconds() ?? 0
-        while position < 30 {
+        while position < 20 {
             app.buttons["Forward 10 Seconds"].tap()
             waitForElapsed(position + 10)
             position += 10
@@ -714,10 +728,10 @@ final class LiquidPlayerUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(20)
         var restarted = false
         while Date() < deadline {
-            if let value = elapsedSeconds(), value < 5, isShowing("Sample Beta") { restarted = true; break }
+            if let value = elapsedSeconds(), value < 5, isShowing("Sample Gamma") { restarted = true; break }
             usleep(200_000)
         }
-        XCTAssertTrue(restarted, "Repeat One did not start Sample Beta again (at \(elapsedLabel() ?? "?"))")
+        XCTAssertTrue(restarted, "Repeat One did not start Sample Gamma again (at \(elapsedLabel() ?? "?"))")
     }
 
     // MARK: Tracks
@@ -1272,6 +1286,7 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 15))
         waitForCardCount(listedTitles.count)
 
+        scrollClearOfSearchBar(target)
         target.press(forDuration: 1.2)
         let menuDelete = app.buttons["Delete"]
         XCTAssertTrue(menuDelete.waitForExistence(timeout: 5), "context menu has no Delete")

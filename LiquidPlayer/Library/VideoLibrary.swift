@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class VideoLibrary {
-    /// Every video, in every folder, newest first.
+    /// Every video, in every folder, by name as Finder sorts them.
     private(set) var videos: [VideoItem] = []
     /// Every folder, at every depth.
     private(set) var folders: [FolderItem] = []
@@ -51,7 +51,7 @@ final class VideoLibrary {
                                        fileSize: Int64(values?.fileSize ?? 0)))
             }
         }
-        videos = found.sorted { $0.addedAt > $1.addedAt }
+        videos = found.sorted(by: Self.byName)
 
         let videoParts = videos.map { Self.components($0.url) }
         folders = directories.map { directory in
@@ -62,7 +62,20 @@ final class VideoLibrary {
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// The videos directly in `folder`, newest first.
+    /// Finder's order: case and accents aside, and numbers by their value,
+    /// so "Episode 2" comes before "Episode 10". The title decides first,
+    /// so "Episode 1" comes before "Episode 1 Part 2" whatever their
+    /// extensions; then the file name, then the folder, so the order is the
+    /// same every time.
+    nonisolated static func byName(_ a: VideoItem, _ b: VideoItem) -> Bool {
+        for (x, y) in [(a.title, b.title), (a.url.lastPathComponent, b.url.lastPathComponent), (a.url.path, b.url.path)] {
+            let order = x.localizedStandardCompare(y)
+            if order != .orderedSame { return order == .orderedAscending }
+        }
+        return false
+    }
+
+    /// The videos directly in `folder`, by name.
     func videos(in folder: URL) -> [VideoItem] {
         let parts = Self.components(folder)
         return videos.filter { Self.components($0.url).dropLast() == parts[...] }
