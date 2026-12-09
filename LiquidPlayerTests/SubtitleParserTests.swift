@@ -277,6 +277,54 @@ struct SubtitleFilesTests {
         #expect(names == ["Movie.fr.ass", "Movie.idx", "Movie.srt"])
     }
 
+    private func folder(with names: [String]) throws -> URL {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in names { try Data("x".utf8).write(to: folder.appending(path: name)) }
+        return folder
+    }
+
+    @Test("Season and episode in a name", arguments: [
+        ("Show.S01E02.1080p", "1-2"), ("show s1.e2", "1-2"), ("Show - S02E10 - Title", "2-10"), ("Show 1x02", "1-2"),
+        ("Movie 1920x1080", nil), ("Movie (2019)", nil), ("Classes.e01", nil),
+    ] as [(String, String?)])
+    func episodes(name: String, episode: String?) {
+        #expect(SubtitleFiles.episode(in: name) == episode)
+    }
+
+    /// Subtitles named differently from the videos are matched by episode.
+    @Test func findsSubtitlesWithTheSameEpisode() throws {
+        let folder = try folder(with: ["Show.S01E01.1080p.mkv", "Show.S01E02.1080p.mkv",
+                                       "Subs S01E01.en.srt", "Subs S01E01.ja.ass", "Subs S01E02.srt", "Notes.srt"])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let video = folder.appending(path: "Show.S01E01.1080p.mkv")
+        #expect(SubtitleFiles.sidecars(of: video).map(\.lastPathComponent) == ["Subs S01E01.en.srt", "Subs S01E01.ja.ass"])
+        #expect(SubtitleFiles.namedSidecars(of: video).isEmpty, "only files named after it move with it")
+    }
+
+    /// A video alone in its folder takes any subtitle file there; one among
+    /// others takes only those that match it.
+    @Test func aVideoAloneInItsFolderTakesItsSubtitles() throws {
+        let alone = try folder(with: ["Film.mkv", "english.srt", "Kill It.ass", "cover.jpg", "readme.txt"])
+        defer { try? FileManager.default.removeItem(at: alone) }
+        let film = alone.appending(path: "Film.mkv")
+        #expect(SubtitleFiles.sidecars(of: film).map(\.lastPathComponent) == ["english.srt", "Kill It.ass"])
+
+        let shared = try folder(with: ["Film.mkv", "Other.mp4", "english.srt"])
+        defer { try? FileManager.default.removeItem(at: shared) }
+        #expect(SubtitleFiles.sidecars(of: shared.appending(path: "Film.mkv")).isEmpty)
+    }
+
+    @Test("Language of a file not named after the video", arguments: [
+        ("Subs S01E01.en.srt", "en", "Subs S01E01"), ("english.srt", "english", nil),
+        ("Kill It.ass", nil, "Kill It"), ("Show.S01E01.final.ass", nil, "Show.S01E01.final"),
+    ] as [(String, String?, String?)])
+    func describesLooseFiles(file: String, language: String?, name: String?) {
+        let result = SubtitleFiles.describe(URL(filePath: "/tmp/\(file)"), video: URL(filePath: "/tmp/Film.mkv"))
+        #expect(result.language == language)
+        #expect(result.name == name)
+    }
+
     @Test func pickedFilesAreKeptUnderTheVideoName() {
         let video = URL(filePath: "/nonexistent/Show S01E01.mp4")
         #expect(SubtitleFiles.destination(for: URL(filePath: "/x/english.srt"), video: video).lastPathComponent

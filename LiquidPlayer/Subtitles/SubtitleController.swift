@@ -31,6 +31,9 @@ final class SubtitleController {
     var preferredLanguages: [String] = []
     /// A language for a second track shown with the first.
     var secondLanguage: String?
+    /// Shows a subtitle file found beside the video when no track in a
+    /// preferred language is showing (Show Subtitle Files Automatically).
+    var showsFilesAutomatically = false
     /// The size of the subtitles the engine draws, from the Size setting.
     @ObservationIgnored var engineScale: Double = 1 {
         didSet { if engineScale != oldValue { applyToEngine() } }
@@ -212,11 +215,27 @@ final class SubtitleController {
             preferenceMet.primary = true
             Task { await show(match.id, slot: .primary) }
         }
+        if !preferenceMet.primary, showsFilesAutomatically, let file = automaticFile() {
+            preferenceMet.primary = true
+            Task { await show(file.id, slot: .primary) }
+        }
         if preferenceMet.primary, !preferenceMet.secondary, let second = secondLanguage,
            let match = TrackLanguage.preferredTrack(available.filter { $0.id != primaryID }, preferred: [second]) {
             preferenceMet.secondary = true
             Task { await show(match.id, slot: .secondary) }
         }
+    }
+
+    /// The subtitle file beside the video to show by itself. With a
+    /// preferred language set, a file named in another language is left for
+    /// the menu (the video's own track in that language may come later);
+    /// one with no language in its name is shown. Among several, the one in
+    /// the device's language comes first, then the first by name.
+    private func automaticFile() -> MediaTrack? {
+        let files = tracks.filter { if case .file = $0.source { true } else { false } }
+            .filter { preferredLanguages.isEmpty || $0.language == nil }
+            .map { MediaTrack(id: $0.id, kind: .subtitle, name: $0.name, language: $0.language, isSelected: false) }
+        return TrackLanguage.preferredTrack(files, preferred: Locale.preferredLanguages) ?? files.first
     }
 
     // MARK: Timing

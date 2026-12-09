@@ -130,10 +130,13 @@ extension PlayerSettings {
     static let preferredSubtitleLanguageKey = "preferredSubtitleLanguage"
     /// "" (none) or a language code, shown with the first.
     static let secondSubtitleLanguageKey = "secondSubtitleLanguage"
+    /// Whether a subtitle file beside the video shows by itself (on by default).
+    static let showSubtitleFilesKey = "showSubtitleFilesAutomatically"
 
     static let subtitleKeys = [subtitleTypefaceKey, subtitleSizeKey, subtitleColorKey, subtitleBackgroundKey,
                                subtitleShadowKey, subtitleBottomMarginKey, subtitleSecondPlacementKey,
-                               subtitleOverrideKey, preferredSubtitleLanguageKey, secondSubtitleLanguageKey]
+                               subtitleOverrideKey, preferredSubtitleLanguageKey, secondSubtitleLanguageKey,
+                               showSubtitleFilesKey]
 
     /// The stored subtitle language that means no subtitles unless chosen.
     static let subtitlesOff = ""

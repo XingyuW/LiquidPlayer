@@ -46,6 +46,7 @@ struct PlayerView: View {
     @AppStorage(PlayerSettings.preferredAudioLanguageKey) private var preferredAudioLanguage = PlayerSettings.fileDefaultLanguage
     @AppStorage(PlayerSettings.preferredSubtitleLanguageKey) private var preferredSubtitleLanguage = PlayerSettings.subtitlesOff
     @AppStorage(PlayerSettings.secondSubtitleLanguageKey) private var secondSubtitleLanguage = ""
+    @AppStorage(PlayerSettings.showSubtitleFilesKey) private var showSubtitleFiles = true
     @AppStorage(PlayerSettings.subtitleTypefaceKey) private var subtitleTypeface = SubtitleStyle.Typeface.system
     @AppStorage(PlayerSettings.subtitleSizeKey) private var subtitleSize = SubtitleStyle.Size.medium
     @AppStorage(PlayerSettings.subtitleColorKey) private var subtitleColor = SubtitleStyle.TextColor.white
@@ -328,6 +329,7 @@ struct PlayerView: View {
         controller.preferredAudioLanguages = PlayerSettings.preferredAudioLanguages(preferredAudioLanguage)
         controller.subtitles.preferredLanguages = PlayerSettings.preferredSubtitleLanguages(preferredSubtitleLanguage)
         controller.subtitles.secondLanguage = secondSubtitleLanguage.isEmpty ? nil : secondSubtitleLanguage
+        controller.subtitles.showsFilesAutomatically = showSubtitleFiles
         controller.subtitles.engineScale = subtitleSize.engineScale
         #if DEBUG
         let starting = controller.start(autoplay: DebugTestHooks.autoplay)
@@ -896,10 +898,7 @@ struct PlayerView: View {
     }
 
     /// The subtitle formats the Files picker offers.
-    static let subtitleTypes: [UTType] = {
-        let extensions = SubtitleFiles.textExtensions.union(SubtitleFiles.bitmapExtensions).sorted()
-        return extensions.compactMap { UTType(filenameExtension: $0) }
-    }()
+    static let subtitleTypes: [UTType] = SubtitleFiles.types
 
     /// The subtitle tracks for the first and second slots, the timing panel,
     /// and adding a subtitle file.

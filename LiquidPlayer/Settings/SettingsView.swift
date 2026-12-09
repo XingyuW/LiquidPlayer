@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(PlayerSettings.spatializeStereoKey) private var spatializeStereo = true
     @AppStorage(PlayerSettings.preferredSubtitleLanguageKey) private var preferredSubtitleLanguage = PlayerSettings.subtitlesOff
     @AppStorage(PlayerSettings.secondSubtitleLanguageKey) private var secondSubtitleLanguage = ""
+    @AppStorage(PlayerSettings.showSubtitleFilesKey) private var showSubtitleFiles = true
     @AppStorage(PlayerSettings.subtitleTypefaceKey) private var subtitleTypeface = SubtitleStyle.Typeface.system
     @AppStorage(PlayerSettings.subtitleSizeKey) private var subtitleSize = SubtitleStyle.Size.medium
     @AppStorage(PlayerSettings.subtitleColorKey) private var subtitleColor = SubtitleStyle.TextColor.white
@@ -90,10 +91,11 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(preferredSubtitleLanguage == PlayerSettings.subtitlesOff)
+                    Toggle("Show Subtitle Files Automatically", isOn: $showSubtitleFiles)
                 } header: {
                     Text("Subtitles")
                 } footer: {
-                    Text("Subtitles in this language show when a video has them, in the file or as a subtitle file beside it with the same name (such as “Movie.en.srt”). A second language shows at the same time, for learning or for viewers who speak different languages.")
+                    Text("Subtitles in this language show when a video has them, in the file or as a subtitle file beside it (such as “Movie.en.srt”). A second language shows at the same time, for learning or for viewers who speak different languages. With Show Subtitle Files Automatically, a subtitle file in the video’s folder shows when nothing in your language does: one named after the video (“Movie.ass”), one with the same episode number (“S01E02”), or any, when the video is the only one in its folder.")
                 }
 
                 Section {

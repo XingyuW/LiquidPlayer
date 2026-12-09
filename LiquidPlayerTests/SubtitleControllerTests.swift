@@ -76,6 +76,56 @@ struct SubtitleControllerTests {
         #expect(engine.shown.last == [], "the engine is told to draw none")
     }
 
+    /// Show Subtitle Files Automatically: a file beside the video shows
+    /// with no language set.
+    @Test func aFileBesideTheVideoShowsByItself() async throws {
+        let (folder, video) = try folder(["Clip.srt": srt("Beside")])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let subtitles = SubtitleController()
+        subtitles.engine = SubtitleEngine()
+        subtitles.showsFilesAutomatically = true
+        subtitles.loadSidecars(for: video)
+        await settle()
+        subtitles.playbackChanged(time: 2, playing: false, rate: 1)
+
+        #expect(subtitles.primaryID == "file:Clip.srt")
+        #expect(subtitles.primaryCues.map(\.text) == ["Beside"])
+        #expect(subtitles.secondaryID == nil)
+    }
+
+    /// With a language set, a file in that language wins, a file named in
+    /// another language waits for the menu, and an unnamed one shows.
+    @Test func automaticFilesDeferToThePreferredLanguage() async throws {
+        let (folder, video) = try folder(["Clip.fr.srt": srt("Bonjour"), "Clip.srt": srt("Unnamed"), "Clip.en.srt": srt("Hello")])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let preferred = SubtitleController()
+        preferred.engine = SubtitleEngine()
+        preferred.showsFilesAutomatically = true
+        preferred.preferredLanguages = ["en"]
+        preferred.loadSidecars(for: video)
+        await settle()
+        #expect(preferred.primaryID == "file:Clip.en.srt")
+
+        try FileManager.default.removeItem(at: folder.appending(path: "Clip.en.srt"))
+        let unnamed = SubtitleController()
+        unnamed.engine = SubtitleEngine()
+        unnamed.showsFilesAutomatically = true
+        unnamed.preferredLanguages = ["en"]
+        unnamed.loadSidecars(for: video)
+        await settle()
+        #expect(unnamed.primaryID == "file:Clip.srt")
+
+        try FileManager.default.removeItem(at: folder.appending(path: "Clip.srt"))
+        let other = SubtitleController()
+        other.engine = SubtitleEngine()
+        other.showsFilesAutomatically = true
+        other.preferredLanguages = ["en"]
+        other.loadSidecars(for: video)
+        await settle()
+        #expect(other.primaryID == nil, "a French file waits while English is preferred")
+        #expect(other.tracks.map(\.id) == ["file:Clip.fr.srt"], "but is in the menu")
+    }
+
     @Test func thePreferredLanguagePicksTheFirstAndSecondTracks() async throws {
         let (folder, video) = try folder(["Clip.en.srt": srt("Hello"), "Clip.de.srt": srt("Hallo")])
         defer { try? FileManager.default.removeItem(at: folder) }
