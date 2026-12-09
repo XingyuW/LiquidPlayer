@@ -142,6 +142,84 @@ struct PictureInPictureSubtitleTests {
         #expect(await AVFoundationEngine.compositionPlays(apple, asset: asset, at: .zero) == false)
     }
 
+    // MARK: VLCKit
+
+    /// The player hands the subtitles showing to the engine while Picture
+    /// in Picture shows, with the first one's delay, and takes them back.
+    @Test func thePlayerHandsTheShowingSubtitlesToTheEngine() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "PiPSubtitles-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let video = folder.appending(path: "Clip.mkv"), file = folder.appending(path: "Clip.en.srt")
+        try "1\n00:00:01,000 --> 00:00:03,000\nHello\n".write(to: file, atomically: true, encoding: .utf8)
+        let engine = FakeEngine()
+        let controller = PlayerController(url: video, startAt: 0, engine: engine)
+        await controller.start(autoplay: false)?.value
+        let track = try #require(controller.subtitles.tracks.first)
+        await controller.subtitles.select(track.id, slot: .primary)
+        controller.subtitles.setDelay(-0.5, slot: .primary)
+
+        engine.send(.pictureInPicture(possible: true, active: true))
+        #expect(engine.calls.contains(.pictureInPictureSubtitles([.file(file)], delay: -0.5)))
+        engine.send(.pictureInPicture(possible: true, active: false))
+        #expect(engine.calls.last { if case .pictureInPictureSubtitles = $0 { true } else { false } }
+            == .pictureInPictureSubtitles(nil, delay: -0.5))
+    }
+
+    /// While Picture in Picture shows, libVLC draws the subtitles the player
+    /// draws otherwise (and libVLC blends what it draws into the window's
+    /// frames): a file is added to it once, its track kept out of the list,
+    /// and an embedded track is selected; afterwards its own choice and
+    /// delay come back.
+    @Test func vlcDrawsTheShowingSubtitlesWhilePictureInPictureShows() async throws {
+        let url = URL.temporaryDirectory.appending(path: "PiPSubtitles-\(UUID().uuidString).mp4")
+        try DebugTestHooks.writeVideo(to: url, seconds: 6, type: .mp4, seed: 0,
+                                      subtitles: [DebugTestHooks.TestSubtitles(language: "eng", cues: [("One", 0, 5)])])
+        let file = URL.temporaryDirectory.appending(path: "PiPSubtitles-\(UUID().uuidString).srt")
+        try "1\n00:00:00,500 --> 00:00:05,000\nUno\n".write(to: file, atomically: true, encoding: .utf8)
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let engine = VLCKitEngine()
+        _ = engine.makeVideoView()
+        var reported: [MediaTrack] = []
+        engine.onEvent = { if case let .tracksChanged(list) = $0 { reported = list } }
+        _ = try await engine.load(url)
+        engine.play()
+        func wait(until done: () -> Bool) async {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !done(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        await wait { reported.contains { $0.kind == .subtitle } }
+        let embedded = try #require(reported.first { $0.kind == .subtitle })
+        engine.showSubtitles([])
+        engine.setSubtitleDelay(0.25)
+
+        engine.drawSubtitlesInPictureInPicture([.file(file), .embedded(id: embedded.id)], delay: -1.5)
+        await wait { engine.selectedSubtitleIDs.count == 2 }
+        let selected = engine.selectedSubtitleIDs
+        #expect(Set(selected).count == 2 && selected.contains(embedded.id))
+        let fileTrack = try #require(selected.first { $0 != embedded.id })
+        #expect(engine.appliedSubtitleDelay == -1.5)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!reported.contains { $0.id == fileTrack }, "the player lists the file itself")
+        #expect(reported.filter { $0.kind == .subtitle }.map(\.id) == [embedded.id])
+
+        // libVLC changes its selection a moment later.
+        engine.drawSubtitlesInPictureInPicture(nil, delay: 0)
+        await wait { engine.selectedSubtitleIDs.isEmpty }
+        #expect(engine.selectedSubtitleIDs.isEmpty)
+        #expect(engine.appliedSubtitleDelay == 0.25)
+
+        engine.drawSubtitlesInPictureInPicture([.file(file)], delay: 0)
+        await wait { engine.selectedSubtitleIDs == [fileTrack] }
+        #expect(engine.selectedSubtitleIDs == [fileTrack], "the file is not added again")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(reported.filter { $0.kind == .subtitle }.map(\.id) == [embedded.id])
+        engine.stop()
+    }
+
     // MARK: Pixels
 
     private static func solid(width: Int, height: Int) -> CGImage? {

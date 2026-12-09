@@ -373,6 +373,9 @@ final class PlayerController {
     /// over it, so while it shows (and subtitles are on) they are drawn into
     /// the video's frames, in the style chosen in Settings.
     private func burnSubtitles(_ active: Bool) {
+        // VLCKit draws them itself, into the frames of its window.
+        let showing = subtitles.showingSources
+        engine.drawSubtitlesInPictureInPicture(active ? showing.sources : nil, delay: showing.delay)
         let subtitlesOn = !subtitles.allCues(for: .primary).isEmpty || !subtitles.allCues(for: .secondary).isEmpty
         guard active, subtitlesOn else {
             pictureInPictureSubtitles.stop()

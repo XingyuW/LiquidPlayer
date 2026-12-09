@@ -67,6 +67,15 @@ final class SubtitleController {
         return (track, list, primaryDelay)
     }
     func delay(for slot: Slot) -> Double { slot == .primary ? primaryDelay : secondaryDelay }
+
+    /// The tracks showing, first then second, as an engine can draw them
+    /// itself, and the first one's delay (an engine has one for both).
+    var showingSources: (sources: [SubtitleTrack.Source], delay: Double) {
+        let showing = Slot.allCases.compactMap { slot in
+            id(for: slot).flatMap { id in tracks.first { $0.id == id } }.map { (slot, $0.source) }
+        }
+        return (showing.map(\.1), showing.first.map { delay(for: $0.0) } ?? 0)
+    }
     /// Every cue of the track in `slot` that the player draws, without the
     /// slot's delay; empty for none, or for one the engine draws.
     func allCues(for slot: Slot) -> [SubtitleCue] { id(for: slot).flatMap { cues[$0] } ?? [] }

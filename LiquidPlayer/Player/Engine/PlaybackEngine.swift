@@ -47,6 +47,13 @@ protocol PlaybackEngine: AnyObject {
     /// in pixels, to fill `burnIn` for it. Engines that cannot do nothing.
     func burnSubtitles(_ burnIn: SubtitleBurnIn?, prepare: @escaping @MainActor (CGSize) -> Void)
 
+    /// While Picture in Picture shows, the engine draws the subtitles the
+    /// player draws otherwise (its window shows only what the engine draws):
+    /// its own tracks by id and subtitle files, with `delay` (seconds). Nil
+    /// goes back to the tracks asked for with `showSubtitles`. Engines that
+    /// cannot do nothing.
+    func drawSubtitlesInPictureInPicture(_ sources: [SubtitleTrack.Source]?, delay: Double)
+
     /// A frame at `seconds`, at most `width` pixels wide, for the preview
     /// shown while dragging the scrubber. Nil if the engine cannot make one.
     func previewImage(at seconds: Double, width: CGFloat) async -> CGImage?
@@ -98,6 +105,7 @@ protocol PlaybackEngine: AnyObject {
 extension PlaybackEngine {
     func setPictureInPicture(_ active: Bool) {}
     func burnSubtitles(_ burnIn: SubtitleBurnIn?, prepare: @escaping @MainActor (CGSize) -> Void) {}
+    func drawSubtitlesInPictureInPicture(_ sources: [SubtitleTrack.Source]?, delay: Double) {}
     func previewImage(at seconds: Double, width: CGFloat) async -> CGImage? { nil }
     func selectTrack(_ track: MediaTrack) {}
     func subtitleCues(for track: MediaTrack) async -> [SubtitleCue]? { nil }

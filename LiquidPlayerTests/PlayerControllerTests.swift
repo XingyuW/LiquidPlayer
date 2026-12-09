@@ -15,6 +15,7 @@ final class FakeEngine: PlaybackEngine {
         case setRate(Float, applyNow: Bool)
         case pictureInPicture(Bool)
         case selectTrack(String)
+        case pictureInPictureSubtitles([SubtitleTrack.Source]?, delay: Double)
     }
 
     var onEvent: ((PlaybackEvent) -> Void)?
@@ -35,6 +36,9 @@ final class FakeEngine: PlaybackEngine {
     func updateVideoView(_ view: UIView, gravity: VideoGravity, size: CGSize) {}
     func setPictureInPicture(_ active: Bool) { calls.append(.pictureInPicture(active)) }
     func selectTrack(_ track: MediaTrack) { calls.append(.selectTrack(track.id)) }
+    func drawSubtitlesInPictureInPicture(_ sources: [SubtitleTrack.Source]?, delay: Double) {
+        calls.append(.pictureInPictureSubtitles(sources, delay: delay))
+    }
 
     func send(_ event: PlaybackEvent) { onEvent?(event) }
 }

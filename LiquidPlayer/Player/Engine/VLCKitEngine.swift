@@ -13,7 +13,12 @@ import VLCKit
 final class VLCKitEngine: PlaybackEngine {
     var onEvent: ((PlaybackEvent) -> Void)?
 
-    private let player = VLCMediaPlayer()
+    /// libVLC with VLCKit's own options, and second subtitles at the top,
+    /// as the player draws them (libVLC otherwise puts both tracks at the
+    /// bottom, over each other). It is an option of the libVLC instance; one
+    /// given with the media does nothing.
+    private static let library = VLCLibrary(options: ["--secondary-sub-alignment=4"])
+    private let player = VLCMediaPlayer(library: VLCKitEngine.library)
     private var media: VLCMedia?
     private var url: URL?
     private weak var videoView: VLCVideoView?
@@ -38,6 +43,18 @@ final class VLCKitEngine: PlaybackEngine {
     /// The subtitle size asked for (1 is libVLC's own), and the size of the
     /// view libVLC draws in, which together give the scale libVLC is told.
     private var subtitleScale: Double = 1
+    /// The delay the player asked for, in seconds.
+    private var subtitleDelay: Double = 0
+    /// While Picture in Picture shows, what libVLC draws in place of the
+    /// player, and its delay. libVLC blends the subtitles it draws into the
+    /// frames of the Picture in Picture window, and the player's own are not
+    /// in it.
+    private var pictureInPictureSubtitles: (sources: [SubtitleTrack.Source], delay: Double)?
+    /// Text subtitle files given to libVLC for Picture in Picture, with the
+    /// track it made of each once it lists it (the tracks before tell which
+    /// is new). The player lists the files itself, so these tracks are not
+    /// reported.
+    private var addedSubtitleFiles: [(url: URL, trackID: String?, before: Set<String>)] = []
     private var viewSize: CGSize = .zero
 
     /// How long to wait for VLC to read the file's tracks and length before
@@ -220,7 +237,9 @@ final class VLCKitEngine: PlaybackEngine {
     // MARK: Tracks
 
     private func reportTracksIfChanged() {
-        let audio = player.audioTracks, video = player.videoTracks, text = player.textTracks
+        let hidden = Set(addedSubtitleFiles.compactMap(\.trackID))
+        let audio = player.audioTracks, video = player.videoTracks
+        let text = player.textTracks.filter { !hidden.contains($0.trackId) }
         let ids = (audio + video + text).map(\.trackId)
         guard ids != reportedTrackIDs else { return }
         reportedTrackIDs = ids
@@ -326,15 +345,56 @@ final class VLCKitEngine: PlaybackEngine {
         applySubtitleSelection()
     }
 
+    func drawSubtitlesInPictureInPicture(_ sources: [SubtitleTrack.Source]?, delay: Double) {
+        pictureInPictureSubtitles = sources.map { ($0, delay) }
+        for case let .file(url) in sources ?? [] where !addedSubtitleFiles.contains(where: { $0.url == url }) {
+            let before = Set(player.textTracks.map(\.trackId))
+            if player.addPlaybackSlave(url, type: .subtitle, enforce: false) == 0 {
+                addedSubtitleFiles.append((url, nil, before))
+            }
+        }
+        findAddedSubtitleTracks()
+        applySubtitleSelection()
+        applySubtitleDelay()
+    }
+
+    /// libVLC lists a file's track a moment after it is added.
+    private func findAddedSubtitleTracks() {
+        guard addedSubtitleFiles.contains(where: { $0.trackID == nil }) else { return }
+        var claimed = Set(addedSubtitleFiles.compactMap(\.trackID)).union(reportedTrackIDs)
+        for index in addedSubtitleFiles.indices where addedSubtitleFiles[index].trackID == nil {
+            let file = addedSubtitleFiles[index]
+            guard let track = player.textTracks.first(where: {
+                !file.before.contains($0.trackId) && !claimed.contains($0.trackId)
+            }) else { break }
+            addedSubtitleFiles[index].trackID = track.trackId
+            claimed.insert(track.trackId)
+        }
+    }
+
+    /// The libVLC tracks to draw now.
+    private var wantedSubtitleIDs: [String] {
+        guard let sources = pictureInPictureSubtitles?.sources else { return shownSubtitleIDs }
+        return sources.compactMap { source in
+            switch source {
+            case let .embedded(id): id
+            case let .file(url): addedSubtitleFiles.first { $0.url == url }?.trackID
+            }
+        }
+    }
+
     /// libVLC 4 shows a second selected track as secondary subtitles.
     private func applySubtitleSelection() {
         let available = player.textTracks
-        let wanted = shownSubtitleIDs.compactMap { id in available.first { $0.trackId == id } }
+        let wanted = wantedSubtitleIDs.compactMap { id in available.first { $0.trackId == id } }
         let selected = available.filter(\.isSelected).map(\.trackId)
-        guard selected != wanted.map(\.trackId) else { return }
+        // libVLC lists them in its own order, whatever the order chosen.
+        guard Set(selected) != Set(wanted.map(\.trackId)) else { return }
         if wanted.isEmpty {
             player.deselectAllTextTracks()
         } else {
+            // libVLC makes the first of them in its own list the primary (at
+            // the bottom), whatever the order or timing of the choice.
             player.selectTextTracks(wanted)
         }
     }
@@ -348,9 +408,18 @@ final class VLCKitEngine: PlaybackEngine {
     }
 
     func setSubtitleDelay(_ seconds: Double) {
+        subtitleDelay = seconds
+        applySubtitleDelay()
+    }
+
+    private func applySubtitleDelay() {
+        let seconds = pictureInPictureSubtitles?.delay ?? subtitleDelay
         let microseconds = Int((seconds * 1_000_000).rounded())
         if player.currentVideoSubTitleDelay != microseconds { player.currentVideoSubTitleDelay = microseconds }
     }
+
+    /// The delay libVLC draws its subtitles with, in seconds.
+    var appliedSubtitleDelay: Double { Double(player.currentVideoSubTitleDelay) / 1_000_000 }
 
     func setSubtitleScale(_ scale: Double) {
         subtitleScale = scale
@@ -412,6 +481,7 @@ final class VLCKitEngine: PlaybackEngine {
                 onEvent?(.durationChanged(duration))
             }
             if chapterPollsLeft > 0 { readChapters() }
+            findAddedSubtitleTracks()
             reportTracksIfChanged()
             // libVLC turns on a file's default subtitles by itself, each time
             // it opens the file (again after playing to the end); the
