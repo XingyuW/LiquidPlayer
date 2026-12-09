@@ -273,4 +273,192 @@ struct VideoLibraryTests {
         #expect(await library.openExternal(text) == nil)
         #expect(library.importError != nil)
     }
+
+    // MARK: Folders
+
+    private func makeFolder(_ path: String, in base: URL? = nil) throws -> URL {
+        let url = (base ?? documents).appending(path: path, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func names(_ videos: [VideoItem]) -> [String] { videos.map(\.fileName).sorted() }
+
+    /// Folders copied in with Finder or the Files app are listed, with the
+    /// videos in them, at any depth.
+    @Test func foldersAndTheVideosInThemAreListed() throws {
+        let season = try makeFolder("Season 1")
+        let extras = try makeFolder("Season 1/Extras")
+        try makeFolder("Empty")
+        try write("Top.mp4")
+        try write("Episode 1.mkv", in: season)
+        try write("Episode 2.mkv", in: season)
+        try write("notes.txt", in: season)
+        try write("Bonus.mov", in: extras)
+        try makeFolder(".Hidden")
+        try write("Secret.mp4", in: documents.appending(path: ".Hidden"))
+
+        let library = VideoLibrary()
+        #expect(names(library.videos) == ["Bonus.mov", "Episode 1.mkv", "Episode 2.mkv", "Top.mp4"])
+        #expect(names(library.videos(in: library.folder)) == ["Top.mp4"])
+        #expect(library.folders(in: library.folder).map(\.name) == ["Empty", "Season 1"])
+        #expect(library.folders(in: library.folder).map(\.videoCount) == [0, 3])
+        #expect(names(library.videos(in: season)) == ["Episode 1.mkv", "Episode 2.mkv"])
+        #expect(library.folders(in: season).map(\.name) == ["Extras"])
+        #expect(names(library.videos(under: season)) == ["Bonus.mov", "Episode 1.mkv", "Episode 2.mkv"])
+        #expect(library.folders(under: library.folder).map(\.name) == ["Empty", "Extras", "Season 1"])
+        #expect(library.relativePath(of: extras.appending(path: "Bonus.mov")) == "Season 1/Extras/Bonus.mov")
+    }
+
+    /// Videos with the same name in different folders keep their own place.
+    @Test func positionsInFoldersAreKeptByPath() throws {
+        let a = try makeFolder("A")
+        let b = try makeFolder("B")
+        try write("Episode.mp4", in: a)
+        try write("Episode.mp4", in: b)
+        try write("Episode.mp4")
+        let library = VideoLibrary()
+        let videos = library.videos
+        let inA = try #require(videos.first { library.relativePath(of: $0.url) == "A/Episode.mp4" })
+        let inB = try #require(videos.first { library.relativePath(of: $0.url) == "B/Episode.mp4" })
+        let top = try #require(videos.first { library.relativePath(of: $0.url) == "Episode.mp4" })
+
+        library.saveProgress(for: inA, time: 30, duration: 100)
+        library.saveProgress(for: inB, time: 50, duration: 100)
+        library.saveProgress(for: top, time: 70, duration: 100)
+        #expect(library.resumeTime(for: inA) == 30)
+        #expect(library.resumeTime(for: inB) == 50)
+        // A video at the top level keeps the key it had before folders.
+        #expect(storedProgress() == ["A/Episode.mp4": 30, "B/Episode.mp4": 50, "Episode.mp4": 70])
+    }
+
+    @Test func foldersAreMadeRenamedAndDeleted() throws {
+        let library = VideoLibrary()
+        let made = try #require(library.createFolder(named: "  Favourites ", in: library.folder))
+        #expect(made.lastPathComponent == "Favourites")
+        #expect(library.folders.map(\.name) == ["Favourites"])
+
+        #expect(library.createFolder(named: "Favourites", in: library.folder) == nil)
+        #expect(library.folderError?.contains("already") == true)
+        library.folderError = nil
+        #expect(library.createFolder(named: "a/b", in: library.folder) == nil)
+        #expect(library.folderError != nil)
+        library.folderError = nil
+        #expect(library.createFolder(named: "   ", in: library.folder) == nil)
+        #expect(library.folderError != nil)
+        library.folderError = nil
+
+        let inner = try makeFolder("Favourites/Inner")
+        try write("Kept.mp4", in: inner)
+        try write("Other.mp4")
+        library.reload()
+        let kept = try #require(library.videos.first { $0.fileName == "Kept.mp4" })
+        let other = try #require(library.videos.first { $0.fileName == "Other.mp4" })
+        library.saveProgress(for: kept, time: 40, duration: 100)
+        library.saveProgress(for: other, time: 20, duration: 100)
+
+        let folder = try #require(library.folders.first { $0.name == "Favourites" })
+        #expect(library.rename(folder, to: "Best"))
+        #expect(library.folders.map(\.name).sorted() == ["Best", "Inner"])
+        #expect(storedProgress() == ["Best/Inner/Kept.mp4": 40, "Other.mp4": 20], "positions follow the folder")
+        let renamed = try #require(library.videos.first { $0.fileName == "Kept.mp4" })
+        #expect(library.resumeTime(for: renamed) == 40)
+
+        let best = try #require(library.folders.first { $0.name == "Best" })
+        #expect(best.videoCount == 1)
+        library.delete(best)
+        #expect(!exists(documents.appending(path: "Best")))
+        #expect(library.folders.isEmpty)
+        #expect(names(library.videos) == ["Other.mp4"])
+        #expect(storedProgress() == ["Other.mp4": 20])
+    }
+
+    /// A moved video takes the subtitle files named after it and its place,
+    /// and is renamed, with them, rather than overwrite one already there.
+    @Test func movingAVideoTakesItsSubtitlesAndPosition() throws {
+        try write("Movie.mkv")
+        try write("Movie.en.srt", contents: "english")
+        try write("Movie.ass", contents: "ass")
+        try write("Other.srt")
+        let shelf = try makeFolder("Shelf")
+        try write("Movie.mkv", in: shelf, contents: "already here")
+        let library = VideoLibrary()
+        let movie = try #require(library.videos.first { library.relativePath(of: $0.url) == "Movie.mkv" })
+        library.saveProgress(for: movie, time: 42, duration: 100)
+
+        library.move(movie, to: shelf)
+
+        #expect(!exists(documents.appending(path: "Movie.mkv")))
+        #expect(try contents(of: shelf.appending(path: "Movie.mkv")) == "already here")
+        #expect(try contents(of: shelf.appending(path: "Movie 2.en.srt")) == "english")
+        #expect(try contents(of: shelf.appending(path: "Movie 2.ass")) == "ass")
+        #expect(exists(shelf.appending(path: "Movie 2.mkv")))
+        #expect(exists(documents.appending(path: "Other.srt")), "a file not named after it stays")
+        #expect(storedProgress() == ["Shelf/Movie 2.mkv": 42])
+        #expect(names(library.videos(in: shelf)) == ["Movie 2.mkv", "Movie.mkv"])
+        #expect(library.videos(in: library.folder).isEmpty)
+    }
+
+    /// Importing a folder copies its videos and subtitle files, in their
+    /// folders, and nothing else.
+    @Test func importingAFolderBringsItsVideosAndSubtitles() async throws {
+        let show = try makeFolder("Show", in: scratch)
+        let season = try makeFolder("Show/Season 1", in: scratch)
+        try write("Episode 1.mkv", in: season, contents: "e1")
+        try write("Episode 1.ass", in: season, contents: "subs")
+        try write("cover.jpg", in: season)
+        try write("Episode 1.txt", in: season, contents: "microdvd")
+        try write("notes.txt", in: show)
+        try write(".hidden.mp4", in: show)
+        let shelf = try makeFolder("Shelf")
+        let library = VideoLibrary()
+
+        let added = await library.importFromFilesForTest([show], into: shelf)
+
+        #expect(added == ["Show"])
+        let copied = shelf.appending(path: "Show/Season 1")
+        #expect(try contents(of: copied.appending(path: "Episode 1.mkv")) == "e1")
+        #expect(try contents(of: copied.appending(path: "Episode 1.ass")) == "subs")
+        #expect(!exists(copied.appending(path: "cover.jpg")))
+        #expect(exists(copied.appending(path: "Episode 1.txt")), "a .txt named after a video is subtitles")
+        #expect(!exists(shelf.appending(path: "Show/notes.txt")))
+        #expect(!exists(shelf.appending(path: "Show/.hidden.mp4")))
+        #expect(exists(season.appending(path: "Episode 1.mkv")), "the original stays")
+        #expect(library.folders.map(\.name) == ["Season 1", "Shelf", "Show"])
+        #expect(library.importError == nil)
+
+        // A folder with no videos is not made, and says so.
+        let pictures = try makeFolder("Pictures", in: scratch)
+        try write("cover.jpg", in: pictures)
+        await library.ingest([pictures], move: false)
+        #expect(!exists(documents.appending(path: "Pictures")))
+        #expect(library.importError?.contains("Pictures") == true)
+    }
+
+    /// Subtitle files picked with a video are imported beside it.
+    @Test func filesAreImportedIntoTheFolderOnScreen() async throws {
+        let video = try write("Clip.mp4", in: scratch)
+        let subtitles = try write("Clip.srt", in: scratch, contents: "subs")
+        let shelf = try makeFolder("Shelf")
+        let library = VideoLibrary()
+        await library.importFromFiles([video, subtitles], into: shelf)
+        #expect(names(library.videos(in: shelf)) == ["Clip.mp4"])
+        #expect(try contents(of: shelf.appending(path: "Clip.srt")) == "subs")
+    }
+
+    @Test func aVideoInAFolderOpenedFromFilesPlaysWhereItIs() async throws {
+        let shelf = try makeFolder("Shelf")
+        let inside = try write("Inside.mp4", in: shelf)
+        let library = VideoLibrary()
+        let opened = try #require(await library.openExternal(inside))
+        #expect(library.relativePath(of: opened.url) == "Shelf/Inside.mp4")
+        #expect(library.videos.count == 1, "not copied again")
+    }
+}
+
+extension VideoLibrary {
+    /// `ingest` returns what was added; `importFromFiles` does not.
+    func importFromFilesForTest(_ urls: [URL], into destination: URL) async -> [String] {
+        await ingest(urls, move: false, into: destination)
+    }
 }

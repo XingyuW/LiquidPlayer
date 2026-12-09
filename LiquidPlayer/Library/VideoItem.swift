@@ -19,6 +19,19 @@ struct VideoItem: Identifiable, Hashable {
     }
 }
 
+/// A folder in the library: one the user made, imported, or copied in with
+/// the Files app or Finder.
+struct FolderItem: Identifiable, Hashable {
+    let url: URL
+    /// Videos in it and in the folders inside it.
+    let videoCount: Int
+    /// Its newest video, for the card's picture.
+    let coverVideo: URL?
+
+    var id: URL { url }
+    var name: String { url.lastPathComponent }
+}
+
 /// The files the library lists, imports and opens for other apps.
 enum VideoFiles {
     /// Types taken besides movies: the system declares ASF (Windows Media)
