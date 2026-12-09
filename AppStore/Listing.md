@@ -31,6 +31,7 @@ PLAYS YOUR FILES
 • Import from Files or Photos, drag videos in from another app, or copy them over from your Mac in Finder
 • Open videos from other apps with Open In
 • Your library shows each video's frame, length and how far you've watched, with search
+• Keep videos in folders: import whole folders, make new ones, and move, rename or delete them
 
 A PAGE FOR EVERY VIDEO
 • Tap a video to see its first frame across the whole screen, with its length, format, resolution and file size
@@ -38,6 +39,7 @@ A PAGE FOR EVERY VIDEO
 
 SUBTITLES YOUR WAY
 • SRT, ASS/SSA, WebVTT, Timed Text, MicroDVD, SAMI and more, from inside the video or from a file beside it
+• Subtitle files in the same folder are found and shown by themselves, even when their names differ from the video's, by episode number
 • Show two subtitle tracks at once: great for learning a language
 • Move each track earlier or later, independently, in steps of a tenth of a second
 • Choose the font, size, colour, background, shadow and position, with a live preview
