@@ -111,8 +111,16 @@ final class AVFoundationEngine: PlaybackEngine {
             MainActor.assumeIsolated { self?.onEvent?(.reachedEnd) }
         }
 
-        let (length, playable) = try await item.asset.load(.duration, .isPlayable)
+        let length: CMTime, playable: Bool
+        do {
+            (length, playable) = try await item.asset.load(.duration, .isPlayable)
+        } catch let error as NSError where error.domain == AVFoundationErrorDomain {
+            // "Cannot Open" and the like: often a file of another kind with
+            // an MP4 name (MKV, AVI), which VLCKit plays.
+            throw PlaybackError.unsupportedFormat
+        }
         guard playable else { throw PlaybackError.unsupportedFormat }
+        if url.isFileURL, !(await NativeDecoding.plays(url)) { throw PlaybackError.unsupportedFormat }
         let seconds = length.seconds.isFinite ? length.seconds : 0
         Task { [weak self, asset = item.asset] in
             let chapters = await Self.chapters(of: asset, duration: seconds)
