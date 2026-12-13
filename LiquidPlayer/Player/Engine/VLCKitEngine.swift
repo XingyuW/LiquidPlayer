@@ -27,6 +27,11 @@ final class VLCKitEngine: PlaybackEngine {
 
     /// True once `play()` has started the media at least once.
     private var hasStarted = false
+    /// When playback was last started from a stop.
+    private var startedAt: ContinuousClock.Instant?
+    /// The first `play()` waits for the video view to be laid out (see
+    /// `play()`); set while it waits.
+    private var startWhenLaidOut: Task<Void, Never>?
     /// A seek asked for while nothing is playing; applied when playback runs.
     private var pendingSeek: Double?
     private var lastState: VLCMediaPlayerState = .nothingSpecial
@@ -98,8 +103,43 @@ final class VLCKitEngine: PlaybackEngine {
         return duration
     }
 
+    /// libVLC opens its video output in the view's size when playback starts.
+    /// If the view is given its size a few milliseconds after that, libVLC
+    /// misses it for good and draws the video small in the top-left corner
+    /// (seen when it took over an MP4 from AVFoundation, whose view swap lays
+    /// the new view out just then). So the first start waits until the view
+    /// is in a window with a size that has held for a moment, or half a
+    /// second at most (with no view on screen, as in tests).
     func play() {
+        guard startWhenLaidOut == nil else { return }   // starting already
+        guard !hasStarted, let view = videoView else { return start() }
+        startWhenLaidOut = Task { [weak self] in
+            let deadline = ContinuousClock.now + .milliseconds(500)
+            var settled: (size: CGSize, since: ContinuousClock.Instant)?
+            while ContinuousClock.now < deadline, !Task.isCancelled {
+                let size = view.window == nil ? .zero : view.bounds.size
+                if size.width < 1 || size.height < 1 || settled?.size != size {
+                    settled = size.width < 1 || size.height < 1 ? nil : (size, .now)
+                } else if let settled, ContinuousClock.now - settled.since >= .milliseconds(50) {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            guard let self, !Task.isCancelled else { return }
+            startWhenLaidOut = nil
+            start()
+        }
+    }
+
+    private func start() {
         hasStarted = true
+        // libVLC is stopped once it has the media. A stop seen after this
+        // ends this start (the end of the media, or a file it could not
+        // play), even if libVLC passes through opening between two polls.
+        if lastState == .stopped || lastState == .nothingSpecial {
+            lastState = .opening
+            startedAt = .now
+        }
         player.play()
         if let seconds = pendingSeek {
             // Setting the time straight after `play()` starts there, with the
@@ -112,6 +152,8 @@ final class VLCKitEngine: PlaybackEngine {
     }
 
     func pause() {
+        startWhenLaidOut?.cancel()
+        startWhenLaidOut = nil
         player.pause()
     }
 
@@ -141,6 +183,8 @@ final class VLCKitEngine: PlaybackEngine {
     }
 
     func stop() {
+        startWhenLaidOut?.cancel()
+        startWhenLaidOut = nil
         videoView?.setPictureInPicture(false)
         timer?.invalidate()
         timer = nil
@@ -468,6 +512,8 @@ final class VLCKitEngine: PlaybackEngine {
 
     private func poll() {
         let state = player.state
+        // libVLC may still say stopped for a moment after being started.
+        if state == .stopped, let startedAt, ContinuousClock.now - startedAt < .milliseconds(300) { return }
         defer { lastState = state }
         if state != lastState { videoView?.playbackStateChanged() }
         if !hasMediaTracks, !player.videoTracks.isEmpty || !player.audioTracks.isEmpty {
