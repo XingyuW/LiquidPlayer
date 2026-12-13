@@ -1,3 +1,4 @@
+import AVFoundation
 import ImageIO
 import UIKit
 import VLCKit
@@ -68,6 +69,61 @@ final class VLCKitEngine: PlaybackEngine {
 
     init(parseTimeout: Duration = .seconds(2)) {
         self.parseTimeout = parseTimeout
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            MainActor.assumeIsolated { self?.audioInterrupted(began: type == .began) }
+        }
+    }
+
+    // MARK: Audio interruptions
+
+    private var interruptionObserver: NSObjectProtocol?
+    private var playingWhenInterrupted = false
+    private var restoreSound: Task<Void, Never>?
+    /// How many times the sound was brought back after an interruption.
+    private(set) var soundRestarts = 0
+
+    /// When another app takes the sound (a call, a song) during Picture in
+    /// Picture, the video stops, and when the interruption ends it plays on
+    /// without sound until the next pause and play. libVLC's audio output
+    /// (avsamplebuffer.m) brings its renderer's rate back only when it is
+    /// told to unpause; around an interruption it reactivates the audio
+    /// session and lets the player go on, but leaves the rate at 0. So once
+    /// libVLC plays again after an interruption (by itself, or because it
+    /// never paused), the engine pauses and plays once, as that pause and
+    /// play does by hand.
+    private func audioInterrupted(began: Bool) {
+        if began {
+            restoreSound?.cancel()
+            restoreSound = nil
+            // libVLC may have paused already; the last poll still knows.
+            playingWhenInterrupted = playingWhenInterrupted || lastState == .playing || player.isPlaying
+            return
+        }
+        guard playingWhenInterrupted else { return }
+        playingWhenInterrupted = false
+        restoreSound = Task { [weak self] in
+            // libVLC resumes a moment after the interruption ends, if the
+            // system says it should; if it does not, the next play() starts
+            // the renderer as usual.
+            let deadline = ContinuousClock.now + .seconds(3)
+            while ContinuousClock.now < deadline, !Task.isCancelled, self?.player.state != .playing {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard let self, !Task.isCancelled, player.state == .playing else { return }
+            player.pause()
+            let paused = ContinuousClock.now + .seconds(1)
+            while ContinuousClock.now < paused, !Task.isCancelled, player.state == .playing {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            guard !Task.isCancelled else { return }
+            player.play()
+            soundRestarts += 1
+            restoreSound = nil
+        }
     }
 
     func load(_ url: URL) async throws -> Double {
@@ -154,6 +210,9 @@ final class VLCKitEngine: PlaybackEngine {
     func pause() {
         startWhenLaidOut?.cancel()
         startWhenLaidOut = nil
+        restoreSound?.cancel()
+        restoreSound = nil
+        playingWhenInterrupted = false
         player.pause()
     }
 
@@ -185,6 +244,10 @@ final class VLCKitEngine: PlaybackEngine {
     func stop() {
         startWhenLaidOut?.cancel()
         startWhenLaidOut = nil
+        restoreSound?.cancel()
+        restoreSound = nil
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+        interruptionObserver = nil
         videoView?.setPictureInPicture(false)
         timer?.invalidate()
         timer = nil
