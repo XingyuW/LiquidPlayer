@@ -46,3 +46,21 @@ enum SwipeControl: Equatable {
         return min(max(startLevel + change, 0), 1)
     }
 }
+
+/// A drag on the seek bar, which may start anywhere on it (the thumb, the
+/// track or the time labels): the video moves by the part of the track the
+/// finger moves across, so a drag that starts on the thumb keeps it under
+/// the finger, and one that starts elsewhere does not jump.
+enum SeekBarDrag {
+    /// How far the thumb's centre stops short of each end of the slider.
+    static let thumbInset: CGFloat = 12
+
+    /// Where a drag that began at `startTime` lands, within the video, for a
+    /// slider `sliderWidth` wide.
+    static func target(startTime: Double, translation: CGFloat, sliderWidth: CGFloat, duration: Double) -> Double {
+        let track = sliderWidth - thumbInset * 2
+        guard track > 0, duration > 0 else { return startTime }
+        let target = startTime + Double(translation / track) * duration
+        return min(max(target, 0), duration)
+    }
+}

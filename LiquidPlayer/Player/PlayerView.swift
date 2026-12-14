@@ -83,6 +83,9 @@ struct PlayerView: View {
     @State private var systemVolume = SystemVolume()
     /// Where the slider sits inside the scrubber, for the seek preview.
     @State private var sliderFrame: CGRect = .zero
+    /// The time a drag on the seek bar started from, while one goes on.
+    @State private var seekBarDragStart: Double?
+    @GestureState private var isDraggingSeekBar = false
     @State private var previewSize: CGSize = .zero
 
     private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
@@ -1349,6 +1352,18 @@ struct PlayerView: View {
         .padding(.horizontal, isNarrow ? 16 : 24)
         .padding(.vertical, 14)
         .glassEffect(.regular, in: .capsule)
+        // A drag anywhere on the bar seeks. The slider itself follows only a
+        // drag that starts on its thumb; any other drag here went on to the
+        // player's zoom transition, which took it as a swipe to close.
+        .contentShape(.capsule)
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 2)
+                .updating($isDraggingSeekBar) { _, dragging, _ in dragging = true }
+                .onChanged(seekBarDragChanged)
+        )
+        .onChange(of: isDraggingSeekBar) { _, dragging in
+            if !dragging { endSeekBarDrag() }   // lifted or cancelled
+        }
         .overlay(alignment: .topLeading) {
             if controller.isScrubbing {
                 seekPreview
@@ -1364,11 +1379,30 @@ struct PlayerView: View {
 
     private static let scrubberSpace = "Scrubber"
 
+    private func seekBarDragChanged(_ value: DragGesture.Value) {
+        guard controller.duration > 0, controller.errorMessage == nil else { return }
+        if seekBarDragStart == nil {
+            seekBarDragStart = controller.currentTime
+            hideTask?.cancel()
+            controller.beginScrubbing()
+        }
+        guard let start = seekBarDragStart else { return }
+        controller.scrub(to: SeekBarDrag.target(startTime: start, translation: value.translation.width,
+                                                sliderWidth: sliderFrame.width, duration: controller.duration))
+    }
+
+    private func endSeekBarDrag() {
+        guard seekBarDragStart != nil else { return }
+        seekBarDragStart = nil
+        controller.endScrubbing()
+        scheduleHide()
+    }
+
     /// Where the slider's thumb is, in the scrubber's coordinates.
     private var thumbX: CGFloat {
         let fraction = controller.duration > 0 ? min(max(controller.currentTime / controller.duration, 0), 1) : 0
         // The thumb's centre stops short of the track's ends by about half its width.
-        let inset: CGFloat = 12
+        let inset = SeekBarDrag.thumbInset
         return sliderFrame.minX + inset + (sliderFrame.width - inset * 2) * fraction
     }
 

@@ -196,6 +196,8 @@ Known differences from the AVFoundation engine:
 
 ## Seek previews and gestures
 
+A drag that starts anywhere on the seek bar seeks: on the thumb, on the track, or on the time labels. The video moves by the part of the track the finger crosses, so the thumb stays under a finger that started on it, and a drag that starts elsewhere does not jump first (`SeekBarDrag` in `Player/SwipeControl.swift`). The slider by itself follows only drags that start on its thumb, and any other drag on the bar went on to the player's zoom transition, which took it as a swipe to close the player.
+
 While the slider is being dragged, a bubble above its thumb shows the frame at that point and its time. Frames come from a second reader of the file, so playback is not disturbed: AVFoundation's image generator (within a second of the point, which is much faster than an exact frame) or libVLC's thumbnailer. Requests are coalesced, one at a time and then the latest, rounded to the second (`Player/SeekPreview.swift`).
 
 On the unzoomed video (a zoomed one pans instead), one finger:
@@ -300,7 +302,7 @@ Open questions before shipping: the licences of VLCKit (LGPL 2.1, with some GPL 
 | `Player/PlaybackQueue.swift` | The playlist: Previous and Next, Repeat, Shuffle and what happens at the end |
 | `Player/Chapters.swift` | Chapters, and the intros and credits found from their names |
 | `Player/SeekPreview.swift` | Coalesced requests for the seek preview frame |
-| `Player/SwipeControl.swift` | What a swipe controls, and how far it moves |
+| `Player/SwipeControl.swift` | What a swipe or a drag on the seek bar controls, and how far it moves |
 | `Player/GestureFeedback.swift` | The gesture indicator, screen brightness and system volume |
 | `Player/ControlMenu.swift` | UIKit menu button that reports opening and closing, builds its items as it opens, and keeps an open menu still while the player redraws |
 | `Player/Streams.swift` | Network stream addresses, HLS multivariant playlists and the Quality choices |

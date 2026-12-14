@@ -1135,6 +1135,54 @@ final class LiquidPlayerUITests: XCTestCase {
         XCTAssertEqual(elapsedSeconds(), afterSwipe)
     }
 
+    /// A point on the seek bar's row: `x` across the slider (0 its left
+    /// end, 1 its right end; beyond those, on the time labels).
+    private func scrubberPoint(x: CGFloat) -> XCUICoordinate {
+        let slider = app.sliders.firstMatch
+        return slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
+    }
+
+    /// A drag that starts anywhere on the seek bar, away from its thumb or
+    /// on a time label, moves the video by as much as it moves the finger.
+    func testDraggingAnywhereOnTheSeekBarSeeks() {
+        app.launchArguments = ["-UITestResetLibrary", "-UITestSeedVideos", "-UITestNoAutoplay"]
+        app.launch()
+        openPlayer("Sample Alpha")
+        XCTAssertTrue(playButton.waitForExistence(timeout: 10))
+        waitForElapsed(0)
+        revealControls()
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 5))
+
+        // Sample Alpha is 60 s; the thumb is at the left end. A quarter of
+        // the bar, from its middle, is about 15 s.
+        scrubberPoint(x: 0.5).press(forDuration: 0.05, thenDragTo: scrubberPoint(x: 0.75))
+        // Such a drag used to close the player instead.
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 2), "the drag closed the player")
+        waitForElapsed(in: 12...18)
+        let forward = try! XCTUnwrap(elapsedSeconds())
+
+        // Back a sixth of the bar (about 10 s), from near its right end.
+        revealControls()
+        scrubberPoint(x: 0.9).press(forDuration: 0.05, thenDragTo: scrubberPoint(x: 0.9 - 1.0 / 6))
+        waitForElapsed(in: (forward - 13)...(forward - 7))
+        let back = try! XCTUnwrap(elapsedSeconds())
+
+        // From the elapsed time label left of the bar, forward a sixth again.
+        revealControls()
+        let onLabel = -38 / app.sliders.firstMatch.frame.width
+        scrubberPoint(x: onLabel).press(forDuration: 0.05, thenDragTo: scrubberPoint(x: onLabel + 1.0 / 6))
+        waitForElapsed(in: (back + 7)...(back + 13))
+        let again = try! XCTUnwrap(elapsedSeconds())
+
+        // From the thumb itself, which stays under the finger: back a sixth.
+        revealControls()
+        let width = app.sliders.firstMatch.frame.width
+        let thumb = (12 + (width - 24) * CGFloat(again) / 60) / width
+        scrubberPoint(x: thumb).press(forDuration: 0.05, thenDragTo: scrubberPoint(x: thumb - 1.0 / 6))
+        waitForElapsed(in: (again - 13)...(again - 7))
+        XCTAssertTrue(closeButton.exists)
+    }
+
     // MARK: 8e Unsupported file
 
     func testUnsupportedFileShowsErrorWithoutCrashing() {

@@ -50,3 +50,22 @@ struct SwipeControlTests {
         #expect(SwipeControl.level(startLevel: 0.5, translation: 600, height: 900) == 0)
     }
 }
+
+@Suite("Seek bar drags")
+struct SeekBarDragTests {
+    // A 624-point slider has a 600-point track.
+    @Test func movesByThePartOfTheTrackCrossed() {
+        #expect(SeekBarDrag.target(startTime: 10, translation: 150, sliderWidth: 624, duration: 120) == 40)
+        #expect(SeekBarDrag.target(startTime: 40, translation: -60, sliderWidth: 624, duration: 120) == 28)
+    }
+
+    @Test func staysWithinTheVideo() {
+        #expect(SeekBarDrag.target(startTime: 100, translation: 600, sliderWidth: 624, duration: 120) == 120)
+        #expect(SeekBarDrag.target(startTime: 5, translation: -600, sliderWidth: 624, duration: 120) == 0)
+    }
+
+    @Test func noTrackOrNoLengthLeavesTheTime() {
+        #expect(SeekBarDrag.target(startTime: 7, translation: 50, sliderWidth: 20, duration: 120) == 7)
+        #expect(SeekBarDrag.target(startTime: 7, translation: 50, sliderWidth: 624, duration: 0) == 7)
+    }
+}
